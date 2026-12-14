@@ -65,36 +65,6 @@ async def require_auth(request: Request):
     raise AuthError()
 
 
-async def _render_pdf(browser, opts: dict) -> bytes:
-    context_kwargs: dict = {}
-    if opts.get("emulate_device"):
-        preset = screenshot._devices().get(opts["emulate_device"])
-        if preset is None:
-            raise ValueError(f"unknown device: {opts['emulate_device']}")
-        context_kwargs.update(preset)
-    context_kwargs.setdefault("viewport", {
-        "width": int(opts.get("width", config.DEFAULT_WIDTH)),
-        "height": int(opts.get("height", config.DEFAULT_HEIGHT)),
-    })
-    context = await browser.new_context(**context_kwargs)
-    page = await context.new_page()
-    if opts.get("dark_mode"):
-        await page.emulate_media(color_scheme="dark")
-    try:
-        await page.goto(opts["url"], wait_until=opts.get("wait_until", "networkidle"),
-                        timeout=int(opts.get("timeout", config.DEFAULT_TIMEOUT_MS)))
-        pdf_kwargs = {
-            "format": opts.get("format", "A4"),
-            "landscape": bool(opts.get("landscape", False)),
-        }
-        if opts.get("margin"):
-            pdf_kwargs["margin"] = opts["margin"]
-        data = await page.pdf(**pdf_kwargs)
-    finally:
-        await context.close()
-    return data
-
-
 @router.get("/v1/screenshots/image")
 async def screenshot_image(
     request: Request,
@@ -191,7 +161,7 @@ async def pdf_route(
     try:
         sem = browser_mod.get_semaphore()
         async with sem:
-            data = await _render_pdf(browser_mod.get_browser(), opts)
+            data = await screenshot.render_pdf(browser_mod.get_browser(), opts)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options"})
     except Exception as e:

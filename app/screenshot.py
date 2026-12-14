@@ -1,6 +1,7 @@
 """Core capture logic: validate options, open a context, screenshot, return bytes."""
 import base64
 import logging
+from contextlib import asynccontextmanager
 from typing import Any
 
 from playwright.async_api import Browser, async_playwright
@@ -36,8 +37,15 @@ def _validate_url(url: str) -> None:
         raise ValueError("url must be a valid http(s) URL")
 
 
-async def capture(browser: Browser, opts: dict) -> bytes:
-    """Open a fresh context, navigate, screenshot. Returns raw image bytes."""
+@asynccontextmanager
+async def open_page(browser: Browser, opts: dict, *,
+                    blocked_types: set[str] | frozenset[str] = config.BLOCKED_RESOURCE_TYPES):
+    """Open an isolated context, load opts["url"], yield (page, response).
+
+    Shared by every endpoint that needs a loaded page (screenshots, PDFs,
+    metadata, links, markdown) so viewport, device, dark-mode and request
+    blocking behave the same everywhere. The context is always closed.
+    """
     _validate_url(opts["url"])
 
     context_kwargs: dict[str, Any] = {}
@@ -50,39 +58,32 @@ async def capture(browser: Browser, opts: dict) -> bytes:
             raise ValueError(f"unknown device: {device_name}")
         context_kwargs.update(preset)
 
-    if "width" in opts and "height" in opts:
-        context_kwargs.setdefault("viewport", {
-            "width": int(opts["width"]),
-            "height": int(opts["height"]),
-        })
-    else:
-        context_kwargs.setdefault("viewport", {
-            "width": config.DEFAULT_WIDTH,
-            "height": config.DEFAULT_HEIGHT,
-        })
-
+    context_kwargs.setdefault("viewport", {
+        "width": int(opts.get("width") or config.DEFAULT_WIDTH),
+        "height": int(opts.get("height") or config.DEFAULT_HEIGHT),
+    })
     if opts.get("mobile"):
         context_kwargs.setdefault("is_mobile", True)
     if opts.get("scale") is not None:
         context_kwargs.setdefault("device_scale_factor", float(opts["scale"]))
 
     context = await browser.new_context(**context_kwargs)
-    page = await context.new_page()
-
-    # Resource blocking: drop media + fonts to shrink load + speed capture.
-    async def _route(route):
-        if route.request.resource_type in config.BLOCKED_RESOURCE_TYPES:
-            await route.abort()
-        else:
-            await route.continue_()
-    await page.route("**/*", _route)
-
-    # Dark mode emulation.
-    if opts.get("dark_mode"):
-        await page.emulate_media(color_scheme="dark")
-
     try:
-        await page.goto(
+        page = await context.new_page()
+
+        # Resource blocking: drop heavy types we don't need for this endpoint.
+        if blocked_types:
+            async def _route(route):
+                if route.request.resource_type in blocked_types:
+                    await route.abort()
+                else:
+                    await route.continue_()
+            await page.route("**/*", _route)
+
+        if opts.get("dark_mode"):
+            await page.emulate_media(color_scheme="dark")
+
+        response = await page.goto(
             opts["url"],
             wait_until=opts.get("wait_until", "networkidle"),
             timeout=int(opts.get("timeout", config.DEFAULT_TIMEOUT_MS)),
@@ -90,6 +91,14 @@ async def capture(browser: Browser, opts: dict) -> bytes:
         if opts.get("delay"):
             await page.wait_for_timeout(int(opts["delay"]))
 
+        yield page, response
+    finally:
+        await context.close()
+
+
+async def capture(browser: Browser, opts: dict) -> tuple[bytes, str]:
+    """Load the page and screenshot it. Returns (image bytes, media type)."""
+    async with open_page(browser, opts) as (page, _response):
         shot_kwargs: dict[str, Any] = {"full_page": bool(opts.get("full_page", False))}
         img_type = (opts.get("type") or config.DEFAULT_TYPE).lower()
         if img_type == "png":
@@ -101,10 +110,19 @@ async def capture(browser: Browser, opts: dict) -> bytes:
             media_type = "image/jpeg"
 
         data = await page.screenshot(**shot_kwargs)
-    finally:
-        await context.close()
-
     return data, media_type
+
+
+async def render_pdf(browser: Browser, opts: dict) -> bytes:
+    """Load the page and print it to PDF. Fonts are kept: they matter in print."""
+    async with open_page(browser, opts, blocked_types={"media"}) as (page, _response):
+        pdf_kwargs: dict[str, Any] = {
+            "format": opts.get("format", "A4"),
+            "landscape": bool(opts.get("landscape", False)),
+        }
+        if opts.get("margin"):
+            pdf_kwargs["margin"] = opts["margin"]
+        return await page.pdf(**pdf_kwargs)
 
 
 async def capture_to_result(opts: dict) -> dict:
