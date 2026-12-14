@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# Pixforge full feature test suite — run from project root.
+# urltoscreenshot feature test suite — run from project root.
 #
-# Start the server with the same admin key and RapidAPI proxy secret first:
-#   PIXFORGE_API_KEY=localkey PIXFORGE_RAPIDAPI_PROXY_SECRET=testsecret \
-#     uv run uvicorn app.main:app --port 10000
-# Override B / API_KEY / RAPID_SECRET / PY via env if yours differ.
+# Start the server with two test API keys first:
+#   API_KEYS=localkey,secondkey uv run uvicorn app.main:app --port 10000
+# Override B / API_KEY / API_KEY2 / PY via env if yours differ.
 set -u
 B="${B:-http://127.0.0.1:10000}"
-K="Authorization: Bearer ${API_KEY:-localkey}"
-RS="${RAPID_SECRET:-testsecret}"
-PY="${PY:-$PY}"
+KEY="${API_KEY:-localkey}"
+KEY2="${API_KEY2:-secondkey}"
+K="Authorization: Bearer $KEY"
+PY="${PY:-uv run python}"
 pass=0; fail=0
 log(){ echo "$1"; }
 check(){ # desc expected_code actual_code extra
@@ -19,12 +19,13 @@ check(){ # desc expected_code actual_code extra
 }
 
 echo "=== AUTH ==="
-check "no auth -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$B/v1/devices")"
-# RapidAPI traffic is trusted only when it carries the proxy secret RapidAPI injects.
-check "RapidAPI proxy-secret path" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' -H "X-RapidAPI-Proxy-Secret: $RS" "$B/v1/devices")"
-check "RapidAPI key without proxy secret -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' "$B/v1/devices")"
-check "RapidAPI wrong proxy secret -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' -H 'X-RapidAPI-Proxy-Secret: wrong' "$B/v1/devices")"
-check "Bearer admin path" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices")"
+code(){ curl -s -o /dev/null -w '%{http_code}' "$@"; }
+check "no key -> 401" 401 "$(code "$B/v1/devices")"
+check "Authorization: Bearer key -> 200" 200 "$(code -H "$K" "$B/v1/devices")"
+check "X-API-Key header -> 200" 200 "$(code -H "X-API-Key: $KEY" "$B/v1/devices")"
+check "second configured key -> 200" 200 "$(code -H "X-API-Key: $KEY2" "$B/v1/devices")"
+check "wrong key -> 401" 401 "$(code -H "Authorization: Bearer not-a-key" "$B/v1/devices")"
+check "health check needs no key" 200 "$(code "$B/healthz")"
 
 echo "=== DEVICES ==="
 DC=$(curl -s -H "$K" "$B/v1/devices" | $PY -c "import sys,json;print(json.load(sys.stdin)['count'])")
@@ -107,6 +108,8 @@ check "unknown job -> 404" 404 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K"
 
 echo "=== ASYNC poll without token -> 401 ==="
 check "job poll without token -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$B/v1/jobs/$JID")"
+check "job poll with an API key -> 200" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "X-API-Key: $KEY2" "$B/v1/jobs/$JID")"
+check "job token is not an API key -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $T" "$B/v1/devices")"
 
 echo "=== ELEMENT SCREENSHOT (selector) ==="
 check "selector=p -> 200" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=p")"

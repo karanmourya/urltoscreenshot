@@ -4,8 +4,11 @@ import os
 PRODUCT_NAME = os.getenv("PIXFORGE_NAME", "Pixforge")
 WEBHOOK_HEADER = f"X-{PRODUCT_NAME}-Signature"
 
-# Direct/admin auth: lets you call the service without going through RapidAPI.
-ADMIN_API_KEY = os.getenv("PIXFORGE_API_KEY", "")
+# API keys, comma-separated. Requests must send one of them as
+# "Authorization: Bearer <key>" or "X-API-Key: <key>". No keys = every /v1 call
+# is rejected, so a forgotten setting never leaves the service open.
+API_KEYS = [k.strip() for k in (os.getenv("PIXFORGE_API_KEYS")
+                                or os.getenv("PIXFORGE_API_KEY", "")).split(",") if k.strip()]
 
 # Rate limit: requests per minute, per caller key.
 RATE_LIMIT_PER_MINUTE = int(os.getenv("PIXFORGE_RATE_LIMIT", "10"))
@@ -13,10 +16,6 @@ RATE_LIMIT_PER_MINUTE = int(os.getenv("PIXFORGE_RATE_LIMIT", "10"))
 # Debug mode: include the real exception message in 500 responses (dev only).
 # Never enable in production-facing deployments — it can leak internal details.
 DEBUG = os.getenv("PIXFORGE_DEBUG", "").lower() in ("1", "true", "yes")
-
-# When set, requests carrying X-RapidAPI-Proxy-Secret equal to this value are
-# accepted as coming from the RapidAPI proxy (proves origin = RapidAPI infra).
-RAPIDAPI_PROXY_SECRET = os.getenv("PIXFORGE_RAPIDAPI_PROXY_SECRET", "")
 
 # Concurrency: at most N simultaneous screenshots (Render free has ~512MB RAM).
 MAX_CONCURRENCY = int(os.getenv("PIXFORGE_CONCURRENCY", "1"))

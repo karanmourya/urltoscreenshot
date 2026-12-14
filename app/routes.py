@@ -6,12 +6,12 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Header, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from fastapi.responses import JSONResponse
 
 from fastapi import HTTPException
 
-from app import browser as browser_mod, config, errors, extract, jobs, screenshot
+from app import auth, browser as browser_mod, config, errors, extract, jobs, screenshot
 from app.models import AsyncRequest, BatchRequest, ScreenshotOptions
 
 logger = logging.getLogger("pixforge.routes")
@@ -19,51 +19,8 @@ logger = logging.getLogger("pixforge.routes")
 router = APIRouter()
 
 
-class AuthError(Exception):
-    """Raised when no valid auth credential is supplied."""
-
-
-async def require_auth(request: Request):
-    """Accept RapidAPI proxy-secret, admin Bearer key, or issued job Bearer token.
-
-    Returns the caller key used for rate-limiting. Raises AuthError if none valid.
-
-    Headers are read directly from request.headers so this works whether called as a
-    FastAPI dependency or directly from the rate-limit middleware (which passes only
-    the Request object). Using the Header() default would leave a Header object behind
-    on the direct call and crash with AttributeError.
-
-    When RAPIDAPI_PROXY_SECRET is configured, every request must carry the matching
-    X-RapidAPI-Proxy-Secret header (RapidAPI injects this on proxied traffic only),
-    proving the request originated from RapidAPI infrastructure. Direct/private calls
-    use Authorization: Bearer <PIXFORGE_API_KEY> instead.
-    """
-    authorization = request.headers.get("authorization")
-    x_rapidapi_proxy_secret = request.headers.get("x-rapidapi-proxy-secret")
-
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.split(" ", 1)[1].strip()
-        if config.ADMIN_API_KEY and token == config.ADMIN_API_KEY:
-            return config.ADMIN_API_KEY
-        # Only accept a Bearer token the service itself issued (anonymous job token);
-        # any other Bearer value is rejected so the endpoint is not open to anyone.
-        if token and await jobs.get_job_by_token(token):
-            request.state.job_token = token
-            return f"job:{token}"
-        raise AuthError()
-
-    # When PIXFORGE_RAPIDAPI_PROXY_SECRET is set, every non-admin request MUST carry
-    # the matching X-RapidAPI-Proxy-Secret header (RapidAPI injects it on proxied
-    # traffic only), proving the request originated from RapidAPI infrastructure.
-    # This blocks anyone calling the public origin URL directly.
-    if config.RAPIDAPI_PROXY_SECRET:
-        if x_rapidapi_proxy_secret != config.RAPIDAPI_PROXY_SECRET:
-            raise AuthError()
-        return x_rapidapi_proxy_secret
-
-    if config.ADMIN_API_KEY and authorization and authorization == config.ADMIN_API_KEY:
-        return config.ADMIN_API_KEY
-    raise AuthError()
+# Every /v1 route depends on this; the rate limiter calls it directly too.
+require_auth = auth.require_api_key
 
 
 @router.get("/v1/screenshots/image")
@@ -250,20 +207,18 @@ def _iso(ts: float) -> str:
 
 
 @router.get("/v1/jobs/{job_id}")
-async def job_status(job_id: str, request: Request,
-                     authorization: Optional[str] = Header(None)):
+async def job_status(job_id: str, request: Request):
     job = await jobs.get_job(job_id)
     if job is None:
         return errors.not_found("Job not found or expired (jobs expire after 24h).")
-    # The job id travels in URLs and logs, so it is not a secret: always require
-    # the job's own access_token (or the admin key) before returning the result.
-    token = (authorization or "").removeprefix("Bearer ").strip()
+    # The job id travels in URLs and logs, so it is not a secret: require the
+    # job's own access_token or a valid API key. The access_token only works
+    # here, for this one job; it is not an API key.
+    token = auth.presented_key(request)
     if not token:
         return errors.error_response(401, "Missing or invalid authentication.", {
-            "hint": "Send Authorization: Bearer <access_token> from job creation."})
-    is_owner = hmac.compare_digest(token, job.access_token)
-    is_admin = bool(config.ADMIN_API_KEY) and hmac.compare_digest(token, config.ADMIN_API_KEY)
-    if not (is_owner or is_admin):
+            "hint": "Send Authorization: Bearer <access_token> from job creation, or an API key."})
+    if not (hmac.compare_digest(token, job.access_token) or auth.is_valid_key(token)):
         return errors.forbidden()
     return JSONResponse(jobs.public_view(job))
 

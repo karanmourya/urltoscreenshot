@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
 from app import browser, config, errors, jobs, routes, screenshot
-from app.routes import AuthError
+from app.auth import AuthError
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("pixforge")
@@ -66,8 +66,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(AuthError)
     async def _auth_handler(request: Request, exc: AuthError):
-        return errors.error_response(401, "Missing or invalid authentication.", {
-            "hint": "Provide X-RapidAPI-Key, or Authorization: Bearer <PIXFORGE_API_KEY>."})
+        if not config.API_KEYS:
+            return errors.error_response(401, "No API keys are configured on this server.", {
+                "hint": "Set the API_KEYS environment variable and restart."})
+        return errors.error_response(401, "Missing or invalid API key.", {
+            "hint": "Send Authorization: Bearer <key> or X-API-Key: <key>."})
 
     @app.exception_handler(ValidationError)
     async def _validation_handler(request: Request, exc: ValidationError):
@@ -81,6 +84,9 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def _startup():
+        if not config.API_KEYS:
+            logger.error("No API keys configured: every /v1 request will get 401. "
+                         "Set API_KEYS (comma-separated).")
         await jobs.init_store()
         asyncio.create_task(_background_sweep())
         await screenshot.load_devices()
