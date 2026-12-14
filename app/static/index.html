@@ -184,6 +184,33 @@
     b.onclick = async () => { await navigator.clipboard.writeText(value); b.textContent = "Copied"; setTimeout(() => b.textContent = text, 1200); };
     return b;
   }
+  // Take a share link down now. Captures made by a request are listed so
+  // deleting removes all of them (a diff has before, after and diff images).
+  function deleteButton(links) {
+    const b = el("button", { type: "button", textContent: links.length > 1 ? "Delete links" : "Delete link" });
+    b.onclick = async () => {
+      if (!confirm("Take this down? The link stops working for everyone.")) return;
+      b.disabled = true;
+      let gone = 0;
+      for (const link of links) {
+        const id = link.split("/").pop();
+        const r = await fetch("/v1/captures/" + encodeURIComponent(id), { method: "DELETE", headers: headers() });
+        if (r.ok || r.status === 404) gone++;
+      }
+      const status = $("status");
+      if (gone === links.length) {
+        status.className = ""; status.textContent = "Deleted. The link no longer works.";
+        b.textContent = "Deleted";
+        b.closest(".actions").querySelectorAll("a[href^='http'], button").forEach(x => {
+          if (x !== b && /share|diff link|Open diff|Copy as Markdown/i.test(x.textContent)) x.remove();
+        });
+      } else {
+        status.className = "error"; status.textContent = "Couldn't delete every link. Try again.";
+        b.disabled = false;
+      }
+    };
+    return b;
+  }
   function slug(url) {
     try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "page"; }
   }
@@ -220,7 +247,8 @@
           linkButton("Download", src, `${slug(url)}.${ext}`),
           linkButton("Open share link", d.share_url),
           copyButton("Copy share link", d.share_url),
-          copyButton("Copy capture ID", d.capture_id)),
+          copyButton("Copy capture ID", d.capture_id),
+          deleteButton([d.share_url])),
         el("img", { className: "shot", src, alt: `Screenshot of ${url}` }),
       ];
     },
@@ -260,6 +288,9 @@
         el("div", { className: "actions" },
           linkButton("Open diff image", d.diff.share_url),
           copyButton("Copy diff link", d.diff.share_url),
+          // Only what this comparison captured: an earlier capture passed in
+          // as before/after is the user's baseline and stays.
+          deleteButton([d.before, d.after].filter(x => x.captured === "now").map(x => x.share_url).concat(d.diff.share_url)),
           copyButton("Copy as Markdown", `**${d.changed_percent}% changed**\n\n| Before | After | Diff |\n|---|---|---|\n| ![](${d.before.share_url}) | ![](${d.after.share_url}) | ![](${d.diff.share_url}) |`)),
         el("img", { className: "shot", src: d.diff.share_url, alt: "Diff: changes marked in red" }),
         el("div", { className: "pair" },
@@ -281,7 +312,8 @@
         el("div", { className: "actions" },
           linkButton("Download PDF", blob, `${slug(url)}.pdf`),
           share ? linkButton("Open share link", share) : null,
-          share ? copyButton("Copy share link", share) : null),
+          share ? copyButton("Copy share link", share) : null,
+          share ? deleteButton([share]) : null),
         el("iframe", { src: blob, title: "PDF preview" }),
       ];
     },

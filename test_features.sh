@@ -146,6 +146,11 @@ check "share link opens without a key" "200 image/jpeg" "$SH"
 HURL=$(curl -s -D - -o /dev/null -H "$K" "$B/v1/pdf?url=https://example.com&share=true" | tr -d '\r' | grep -i '^x-share-url:' | cut -d' ' -f2)
 check "pdf share=true sets X-Share-URL" "200 application/pdf" "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$HURL")"
 check "unknown capture id -> 404" 404 "$(code "$B/c/AAAAAAAAAAAAAAAAAAAAAA.jpg")"
+DID=$(echo "$SURL" | sed 's#.*/c/##')
+check "delete with another key -> 403" 403 "$(code -X DELETE -H "X-API-Key: $KEY2" "$B/v1/captures/$DID")"
+check "delete own share link -> 204" 204 "$(code -X DELETE -H "$K" "$B/v1/captures/$DID")"
+check "deleted link stops working" 404 "$(code "$SURL")"
+check "delete again -> 404" 404 "$(code -X DELETE -H "$K" "$B/v1/captures/$DID")"
 
 echo "=== DIFF ==="
 JH=(-H "$K" -H "Content-Type: application/json")
@@ -164,7 +169,7 @@ echo "=== MCP ==="
 MH=(-H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-06-18")
 check "mcp: no key -> 401" 401 "$(code "${MH[@]}" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 NT=$(curl -s "${MH[@]}" -H "$K" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | $PY -c "import sys,json;print(len(json.load(sys.stdin)['result']['tools']))")
-check "mcp: tools/list has 7 tools" 7 "$NT"
+check "mcp: tools/list has 8 tools" 8 "$NT"
 MR=$(curl -s "${MH[@]}" -X POST "$B/mcp?key=$KEY" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_page","arguments":{"url":"https://example.com"}}}')
 check "mcp: read_page via ?key= returns the page" 1 "$(echo "$MR" | grep -c 'Example Domain')"
 MS=$(curl -s "${MH[@]}" -H "$K" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screenshot_page","arguments":{"url":"https://example.com"}}}')

@@ -355,6 +355,21 @@ async def diff_route(req: DiffRequest, request: Request, _auth: str = Depends(re
     return JSONResponse(result)
 
 
+@router.delete("/v1/captures/{capture}")
+async def delete_capture(capture: str, request: Request, _auth: str = Depends(require_auth)):
+    """Take down a share link now instead of waiting for it to expire.
+
+    `capture` is a capture_id or the share link's last part (`<id>.jpg`).
+    Only the API key that created the link can delete it."""
+    try:
+        deleted = await captures.delete(capture, captures.owner_of(request))
+    except captures.NotOwner:
+        return errors.forbidden("This share link was created with a different API key.")
+    if not deleted:
+        return errors.not_found("Capture not found or already expired.")
+    return Response(status_code=204)
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -406,6 +421,7 @@ async def root(request: Request):
             "GET /v1/links",
             "GET /v1/markdown",
             "POST /v1/diff",
+            "DELETE /v1/captures/{capture_id}",
             "GET /c/{capture_id} (public share links)",
         ],
     })

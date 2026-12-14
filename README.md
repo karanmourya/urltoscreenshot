@@ -93,7 +93,7 @@ needed.
 
 **Compare and share**
 - Visual diff of two URLs, or of a page against an earlier capture
-- Share links: `share=true` gives a public URL for any capture
+- Share links: `share=true` gives a public URL for any capture, and you can delete it any time
 
 **Use it from**
 - A [web interface](#web-interface) at `/`
@@ -209,7 +209,7 @@ writing any code.
 </p>
 
 - **Screenshot**: full page, dark mode, any of the 133 devices, banners and ads
-  removed. Download the image, or copy a share link or capture ID.
+  removed. Download the image, copy a share link or capture ID, or delete the link.
 - **Read as Markdown**: the page's main content, ready to copy or download as `.md`.
 - **Compare**: two URLs, or a capture ID from earlier against a URL. Shows how
   much changed, the marked-up diff and both captures, plus a "Copy as
@@ -351,6 +351,7 @@ tools, even if it has none of its own: chat apps, cloud agents, CI sandboxes.
 | `page_links` | Every link, internal or external |
 | `compare_pages` | Diff two pages, or a page against an earlier capture: percent changed, regions, a marked-up image and share links |
 | `save_pdf` | The page as a PDF share link |
+| `delete_share_link` | Take share links down before they expire ("delete that screenshot link") |
 | `list_devices` | Device names for the `device` option |
 
 Every result that has an image also has a public share link, so the agent can
@@ -657,7 +658,15 @@ curl -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true"
 #   "expires_at": "2026-12-15T10:00:00Z", … }
 ```
 
-- Links expire after 24 hours (`CAPTURE_TTL`).
+- Links expire after 24 hours (`CAPTURE_TTL`), or take one down sooner:
+
+  ```bash
+  curl -X DELETE -H "$K" "$B/v1/captures/1LZ-zy09tT8R8GC3qDBFrA"   # 204, the link now gives 404
+  ```
+
+  Only the API key that created a link can delete it (`403` for any other).
+  The web interface has a **Delete link** button, and agents have the
+  `delete_share_link` MCP tool.
 - The id is 128 random bits, so links can't be guessed or listed. Treat a link
   like the image itself: whoever has it can see it.
 - Without Redis, captures are kept in memory, capped at 64&nbsp;MB
@@ -733,6 +742,7 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" \
 | `GET` | `/v1/markdown` | `{ title, word_count, markdown }`, or `text/markdown` with `format=text` |
 | `POST` | `/mcp` | MCP over Streamable HTTP (see [MCP server](#mcp-server)) |
 | `GET` | `/c/{capture_id}` | A shared capture, no auth needed |
+| `DELETE` | `/v1/captures/{capture_id}` | Take a share link down now. `204`, or `403` if another key made it |
 | `GET` | `/` | The [web interface](#web-interface) in a browser; a JSON index otherwise |
 | `GET` | `/healthz` | `{ status, browser, job_store, capture_store }`, no auth needed |
 | `GET` | `/docs` | Swagger UI, no auth needed |

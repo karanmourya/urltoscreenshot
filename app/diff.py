@@ -147,7 +147,7 @@ async def _source(value: str, opts: dict, request) -> dict:
             raise ValueError(f"capture not found or expired: {value}")
         if not cap.media_type.startswith("image/"):
             raise ValueError(f"capture is not an image: {value}")
-        capture_id = value.rstrip("/").rsplit("/", 1)[-1].split(".", 1)[0]
+        capture_id = captures.parse_id(value)
         return {"data": cap.data, "source": cap.url, "capture_id": capture_id,
                 "share_url": captures.link(capture_id, cap.media_type, request),
                 "captured": "stored"}

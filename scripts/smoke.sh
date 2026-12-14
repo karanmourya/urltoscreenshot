@@ -38,7 +38,7 @@ echo "$body" | grep -q '"title":"Example Domain"' && ok "metadata -> title found
 tools=$(curl -s -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
   -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-06-18" \
   -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | wc -l | tr -d ' ')
-[ "$tools" -ge 7 ] && ok "mcp -> $tools tools at $B/mcp" || bad "mcp -> expected 7 tools, got $tools"
+[ "$tools" -ge 8 ] && ok "mcp -> $tools tools at $B/mcp" || bad "mcp -> expected 8 tools, got $tools"
 
 echo
 if [ "$fail" = 0 ]; then

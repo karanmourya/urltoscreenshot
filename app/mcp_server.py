@@ -30,6 +30,8 @@ Tools for looking at and reading web pages through a real Chromium browser.
 - compare_pages: what changed between two pages, or a page now vs an earlier
   capture. Returns percent changed, changed regions and a marked-up image.
 - save_pdf: a PDF of the page, as a share link.
+- delete_share_link: take a share link down now (only links made with the
+  same API key).
 Share links are public to anyone who has them and expire after 24 hours.
 Put them in pull requests, issues or messages so people can see what you saw.
 """
@@ -254,6 +256,26 @@ async def save_pdf(
         data = await screenshot.render_pdf(browser_mod.get_browser(), opts)
     info = await captures.share(data, "application/pdf", url, _request(ctx))
     return f"PDF of {url} ({len(data) // 1024} KB): {info['share_url']} (expires {info['expires_at']})"
+
+
+@mcp.tool(title="Delete a share link")
+@_explained
+async def delete_share_link(
+    ctx: Context,
+    links: Annotated[list[str], Field(min_length=1, max_length=50, description="Share links (https://…/c/<id>.png) or capture IDs to take down")],
+) -> str:
+    """Take share links down now, so they stop working before they expire.
+    Use when the user asks to delete, remove, revoke or take down a capture
+    or link. Only links created with the same API key can be deleted."""
+    owner = captures.owner_of(_request(ctx))
+    lines = []
+    for value in links:
+        try:
+            ok = await captures.delete(value, owner)
+            lines.append(f"{value}: deleted" if ok else f"{value}: not found (already deleted or expired)")
+        except captures.NotOwner:
+            lines.append(f"{value}: not deleted, it was created with a different API key")
+    return "\n".join(lines)
 
 
 @mcp.tool(title="List device presets")
