@@ -6,7 +6,7 @@ import json
 import logging
 from typing import Optional
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response, Security
 from fastapi.responses import JSONResponse
 
 from fastapi import HTTPException
@@ -20,7 +20,7 @@ router = APIRouter()
 
 
 # Every /v1 route depends on this; the rate limiter calls it directly too.
-require_auth = auth.require_api_key
+require_auth = auth.api_key_dependency
 
 
 @router.get("/v1/screenshots/image")
@@ -206,7 +206,9 @@ def _iso(ts: float) -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
-@router.get("/v1/jobs/{job_id}")
+@router.get("/v1/jobs/{job_id}",
+            # For /docs only: lets Swagger send a job access_token or an API key.
+            dependencies=[Security(auth.bearer_scheme), Security(auth.header_scheme)])
 async def job_status(job_id: str, request: Request):
     job = await jobs.get_job(job_id)
     if job is None:

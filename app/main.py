@@ -7,7 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import browser, config, errors, jobs, routes, screenshot
+from app import auth, browser, config, errors, jobs, routes, screenshot
 from app.auth import AuthError
 
 logging.basicConfig(level=logging.INFO)
@@ -18,8 +18,9 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="urltoscreenshot",
         version="2.0.0",
-        description="Screenshots, PDFs, metadata, links and Markdown from any URL. "
-                    "Send your API key as Authorization: Bearer <key> or X-API-Key: <key>.",
+        description="Screenshots, PDFs, metadata, links and Markdown from any URL.\n\n"
+                    "**Auth:** click **Authorize** and paste an API key. Clients send it as "
+                    "`Authorization: Bearer <key>` or `X-API-Key: <key>`.",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -36,7 +37,7 @@ def create_app() -> FastAPI:
             return await call_next(request)
         # Resolve + cache the caller key (require_auth is async).
         try:
-            key = await routes.require_auth(request)
+            key = await auth.require_api_key(request)
         except AuthError:
             key = request.client.host if request.client else "anon"
         request.state._caller_key = key

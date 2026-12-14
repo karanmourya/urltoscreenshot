@@ -13,7 +13,8 @@ never logged; a short hash (key_id) identifies them instead.
 import hashlib
 import hmac
 
-from fastapi import Request
+from fastapi import Request, Security
+from fastapi.security import APIKeyHeader, HTTPBearer
 
 from app import config
 
@@ -44,12 +45,27 @@ def is_valid_key(key: str) -> bool:
 
 
 async def require_api_key(request: Request) -> str:
-    """FastAPI dependency. Returns the caller's rate-limit bucket id.
+    """Return the caller's rate-limit bucket id, or raise AuthError.
 
-    Reads headers from request.headers (not Header() params) so the rate-limit
-    middleware can call it directly with just the Request.
+    Reads headers from request.headers so the rate-limit middleware can call it
+    directly with just the Request.
     """
     key = presented_key(request)
     if key and is_valid_key(key):
         return f"key:{key_id(key)}"
     raise AuthError()
+
+
+# Declared only so /docs shows an "Authorize" button for both ways of sending
+# a key. auto_error=False: require_api_key does the actual checking.
+bearer_scheme = HTTPBearer(auto_error=False, scheme_name="Bearer",
+                            description="Authorization: Bearer <your API key>")
+header_scheme = APIKeyHeader(name="X-API-Key", auto_error=False, scheme_name="X-API-Key",
+                              description="X-API-Key: <your API key>")
+
+
+async def api_key_dependency(request: Request,
+                             _bearer=Security(bearer_scheme),
+                             _header=Security(header_scheme)) -> str:
+    """FastAPI dependency for every /v1 route."""
+    return await require_api_key(request)
