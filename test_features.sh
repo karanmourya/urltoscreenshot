@@ -105,6 +105,32 @@ check "wrong job token -> 403" 403 "$(curl -s -o /dev/null -w '%{http_code}' -H 
 echo "=== ASYNC unknown job -> 404 ==="
 check "unknown job -> 404" 404 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/jobs/doesnotexist")"
 
+echo "=== ASYNC poll without token -> 401 ==="
+check "job poll without token -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$B/v1/jobs/$JID")"
+
+echo "=== ELEMENT SCREENSHOT (selector) ==="
+check "selector=p -> 200" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=p")"
+check "selector with no match -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=%23does-not-exist")"
+check "malformed selector -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=div%5B%5B")"
+
+echo "=== CLEANUP (hide_banners, block_ads) ==="
+check "hide_banners+block_ads -> 200" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&hide_banners=true&block_ads=true")"
+
+echo "=== METADATA ==="
+MT=$(curl -s -H "$K" "$B/v1/metadata?url=https://example.com" | $PY -c "import sys,json;print(json.load(sys.stdin)['title'])")
+check "metadata title" "Example Domain" "$MT"
+
+echo "=== LINKS ==="
+LC=$(curl -s -H "$K" "$B/v1/links?url=https://example.com&scope=external" | $PY -c "import sys,json;d=json.load(sys.stdin);print('ok' if d['count']>=1 and all(l['type']=='external' for l in d['links']) else 'bad')")
+check "links scope=external" ok "$LC"
+check "links bad scope -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/links?url=https://example.com&scope=nope")"
+
+echo "=== MARKDOWN ==="
+MD=$(curl -s -H "$K" "$B/v1/markdown?url=https://example.com" | $PY -c "import sys,json;print('ok' if 'Learn more' in json.load(sys.stdin)['markdown'] else 'bad')")
+check "markdown json" ok "$MD"
+CT=$(curl -s -o /dev/null -w '%{content_type}' -H "$K" "$B/v1/markdown?url=https://example.com&format=text" | cut -d';' -f1)
+check "markdown format=text" text/markdown "$CT"
+
 echo "=== RATE LIMIT (10/min) ==="
 N=0; for i in $(seq 1 13); do C=$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices"); [ "$C" = "429" ] && N=$((N+1)); done
 check "rate limit blocks after 10" 3 "$N" "429s=$N (expect>=1)"
