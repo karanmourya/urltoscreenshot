@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14  
 **Stack:** FastAPI 0.168, Playwright 1.49 (Chromium), MCP SDK 2.3, Python 3.12  
-**Result:** all 52 checks pass.
+**Result:** all 53 checks pass.
 
 Each check is a real HTTP call against a running instance, made by
 [`test_features.sh`](test_features.sh). The suite runs with a raised rate limit
@@ -64,21 +64,22 @@ bash test_features.sh   # only the RATE LIMIT section matters here
 | 35 | LINKS | links bad scope -> 400 | ✅ 400 |
 | 36 | MARKDOWN | markdown json | ✅ ok |
 | 37 | MARKDOWN | markdown format=text | ✅ text/markdown |
-| 38 | SHARE LINKS | json share=true returns share_url | ✅ 1 |
-| 39 | SHARE LINKS | share link opens without a key | ✅ 200 image/jpeg |
-| 40 | SHARE LINKS | pdf share=true sets X-Share-URL | ✅ 200 application/pdf |
-| 41 | SHARE LINKS | unknown capture id -> 404 | ✅ 404 |
-| 42 | DIFF | diff: same page -> unchanged | ✅ False 0.0 |
-| 43 | DIFF | diff: different pages -> changed + regions | ✅ True True |
-| 44 | DIFF | diff: marked-up image link opens | ✅ 200 |
-| 45 | DIFF | diff: earlier JPEG capture vs now -> no false change | ✅ stored False |
-| 46 | DIFF | diff: unknown capture id -> 400 | ✅ 400 |
-| 47 | MCP | mcp: no key -> 401 | ✅ 401 |
-| 48 | MCP | mcp: tools/list has 7 tools | ✅ 7 |
-| 49 | MCP | mcp: read_page via ?key= returns the page | ✅ 1 |
-| 50 | MCP | mcp: screenshot_page returns image + share link | ✅ image True |
-| 51 | RATE LIMIT (10/min) | rate limit blocks after 10 | ✅ 3 of 13 requests got 429 at the default limit |
-| 52 | RATE LIMIT (10/min) | X-RateLimit headers present | ✅ 3 |
+| 38 | TIMEOUT -> 504 | page too slow -> 504 with hint | ✅ 504 |
+| 39 | SHARE LINKS | json share=true returns share_url | ✅ 1 |
+| 40 | SHARE LINKS | share link opens without a key | ✅ 200 image/jpeg |
+| 41 | SHARE LINKS | pdf share=true sets X-Share-URL | ✅ 200 application/pdf |
+| 42 | SHARE LINKS | unknown capture id -> 404 | ✅ 404 |
+| 43 | DIFF | diff: same page -> unchanged | ✅ False 0.0 |
+| 44 | DIFF | diff: different pages -> changed + regions | ✅ True True |
+| 45 | DIFF | diff: marked-up image link opens | ✅ 200 |
+| 46 | DIFF | diff: earlier JPEG capture vs now -> no false change | ✅ stored False |
+| 47 | DIFF | diff: unknown capture id -> 400 | ✅ 400 |
+| 48 | MCP | mcp: no key -> 401 | ✅ 401 |
+| 49 | MCP | mcp: tools/list has 7 tools | ✅ 7 |
+| 50 | MCP | mcp: read_page via ?key= returns the page | ✅ 1 |
+| 51 | MCP | mcp: screenshot_page returns image + share link | ✅ image True |
+| 52 | RATE LIMIT (10/min) | rate limit blocks after 10 | ✅ 3 of 13 requests got 429 at the default limit |
+| 53 | RATE LIMIT (10/min) | X-RateLimit headers present | ✅ 3 |
 
 ## Extra checks run by hand
 
@@ -99,5 +100,8 @@ bash test_features.sh   # only the RATE LIMIT section matters here
 - **Redis job store:** a job created with `REDIS_URL` set was still readable
   after restarting the server. With Redis down at boot, the service fell back
   to memory.
+- **Web interface:** driven in Chromium through every tab (screenshot, read,
+  compare, PDF), with no key, a wrong key, light and dark themes and a phone
+  viewport; the key survives a reload; no console errors beyond the expected 401s.
 - **Fresh install:** `requirements.txt` installs cleanly into an empty venv and
   resolves for Linux (the Docker image).

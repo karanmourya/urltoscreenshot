@@ -1,8 +1,8 @@
 <h1 align="center">urltoscreenshot</h1>
 
 <p align="center">
-  Turn any URL into a screenshot, PDF, Markdown or metadata with one HTTP call.<br>
-  Self-hosted, a single Docker container, comfortable on Render's free tier.
+  Screenshots, PDFs, Markdown and visual diffs of any URL, from an API,<br>
+  a web page, or any AI agent over MCP. Self-hosted, free on Render.
 </p>
 
 <p align="center">
@@ -24,6 +24,7 @@
 <p align="center">
   <a href="#web-interface">Web interface</a> ·
   <a href="#for-ai-agents">For AI agents</a> ·
+  <a href="#mcp-server">MCP</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#authentication">Authentication</a> ·
   <a href="#usage">Usage</a> ·
@@ -41,12 +42,23 @@ curl -H "X-API-Key: $API_KEY" \
   "http://localhost:10000/v1/screenshots/image?url=https://github.com&full_page=true" -o shot.jpg
 ```
 
-urltoscreenshot is a small FastAPI service wrapped around a headless Chromium. Use it
-for link previews, Open Graph images, visual regression checks, archiving pages,
-or giving an AI agent a pair of eyes (and clean Markdown to read). It covers what
-the paid screenshot APIs do (full page, dark mode, device emulation, element
-shots, banner and ad removal, PDFs, batches, async jobs with signed webhooks) on
-your own server, behind your own API keys. It fits on a free Render instance.
+urltoscreenshot is a small FastAPI service wrapped around a headless Chromium.
+It does what the paid screenshot APIs do (full page, dark mode, 133 devices,
+element shots, cookie-banner and ad removal, PDFs, batches, webhooks) on your
+own server, behind your own API keys.
+
+It also does what an agent's own browser can't:
+
+- **Compare pages.** Preview vs production, or today vs yesterday: percent
+  changed, the changed regions, and a marked-up image.
+- **Share what it saw.** Every capture can get a public link, ready for a pull
+  request, an issue or a chat.
+- **Work for agents without a browser.** Chat apps, cloud agents and CI
+  connect over [MCP](#mcp-server) and get screenshots, readable pages and diffs
+  as tools.
+
+People get a [web interface](#web-interface) for the same things, no code
+needed.
 
 > [!TIP]
 > **Set it up with an AI agent.** Paste this into Claude Code, Codex, Cursor,
@@ -67,24 +79,32 @@ your own server, behind your own API keys. It fits on a free Render instance.
 
 ## Features
 
-- **Screenshots** as JPEG or PNG, at any viewport size, of the viewport or the whole page
-- **PDFs** in any paper format, portrait or landscape
-- **Dark mode** through `prefers-color-scheme: dark`
-- **133 device presets** (iPhone, Pixel, iPad, Galaxy…) from Playwright's registry
-- **Retina output** with `scale=2`
-- **Element screenshots**: pass a CSS `selector` and get just that element
-- **Clean captures**: `hide_banners` removes cookie and consent pop-ups, `block_ads` blocks ad networks
-- **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
-- **Web interface** at `/`: screenshot, read, compare and print pages from the browser, no code needed
-- **MCP server** at `/mcp`: screenshots, page reading, diffs and PDFs as tools for Claude, Cursor, VS Code or any MCP client
-- **Visual diff**: compare two URLs, or a page now against an earlier capture, and get the percent changed, the changed regions and a marked-up image
-- **Share links**: add `share=true` and get a public URL for the capture, ready for a PR, an issue or a chat
-- **Batches** of up to 10 URLs in one request
-- **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256, with an optional Redis store so they survive restarts
-- **API-key auth** with as many keys as you like, sent as `Authorization: Bearer` or `X-API-Key`
-- **Rate limiting per key**, with `X-RateLimit-*` headers and `429 Retry-After`
-- **Uniform JSON errors**, with interactive Swagger docs at `/docs`
-- **Built for low memory**: one shared browser, an isolated context per request, fonts and media blocked
+**Capture**
+- Screenshots as JPEG or PNG, of the viewport or the whole page, at any size, with `scale=2` for Retina
+- PDFs in any paper format, portrait or landscape
+- Dark mode, and 133 device presets (iPhone, Pixel, iPad, Galaxy…)
+- One element only: pass a CSS `selector`
+- Clean captures: `hide_banners` removes cookie pop-ups, `block_ads` blocks ad networks
+
+**Read**
+- `/v1/markdown`: the page as clean Markdown, for LLMs and RAG
+- `/v1/metadata` (title, Open Graph, favicon) and `/v1/links`
+- Rendered in a real browser, so JavaScript sites work
+
+**Compare and share**
+- Visual diff of two URLs, or of a page against an earlier capture
+- Share links: `share=true` gives a public URL for any capture
+
+**Use it from**
+- A [web interface](#web-interface) at `/`
+- The REST API, with interactive docs at `/docs`
+- Any AI agent, through the [MCP server](#mcp-server) at `/mcp`
+
+**Run it**
+- One Docker container; fits Render's free tier (512&nbsp;MB)
+- API keys, one per client, each with its own rate limit
+- Batches of 10 URLs, async jobs with signed webhooks, optional Redis
+- The same JSON error shape everywhere, with hints that say what to fix
 
 ## Examples
 
@@ -427,10 +447,11 @@ ready:
 
 ```bash
 curl http://localhost:10000/healthz
-# {"status":"ok","browser":true}
+# {"status":"ok","browser":true,"job_store":"memory","capture_store":"memory"}
 ```
 
-Then open <http://localhost:10000/docs> to try every endpoint in your browser.
+Then open <http://localhost:10000> for the [web interface](#web-interface), or
+<http://localhost:10000/docs> to try every endpoint.
 
 ## Authentication
 
@@ -455,7 +476,9 @@ curl -H "X-API-Key: key-for-my-blog"           "$B/v1/screenshots/image?url=http
 - Each key has its own rate limit (`RATE_LIMIT` requests per minute).
 - With no keys configured, every `/v1` call returns `401`. A forgotten setting
   never leaves your server open.
-- `/healthz` and `/docs` are public.
+- `/healthz`, `/docs`, the web interface page and share links (`/c/…`) are
+  public. The web page asks for a key before it does anything; `/mcp` needs one
+  like `/v1`.
 - On Render, the blueprint generates a random key on first deploy. Find it under
   **Environment** → `API_KEYS`.
 
@@ -703,13 +726,14 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" \
 | `POST` | `/v1/batch` | `{ total, successful, failed, results[] }` |
 | `POST` | `/v1/async/screenshots/image` | `202` with `job_id` and `access_token` |
 | `GET` | `/v1/jobs/{job_id}` | Job status and result |
-| `POST` | `/mcp` | MCP over Streamable HTTP (see [MCP server](#mcp-server)) |
 | `POST` | `/v1/diff` | `{ changed, changed_percent, regions[], before, after, diff }` with share links |
 | `GET` | `/v1/devices` | Names you can pass to `emulate_device` |
 | `GET` | `/v1/metadata` | Title, description, canonical, Open Graph, Twitter, icons, favicon |
 | `GET` | `/v1/links` | `{ count, totals, links[] }` with `href`, `text`, `type`, `nofollow` |
 | `GET` | `/v1/markdown` | `{ title, word_count, markdown }`, or `text/markdown` with `format=text` |
+| `POST` | `/mcp` | MCP over Streamable HTTP (see [MCP server](#mcp-server)) |
 | `GET` | `/c/{capture_id}` | A shared capture, no auth needed |
+| `GET` | `/` | The [web interface](#web-interface) in a browser; a JSON index otherwise |
 | `GET` | `/healthz` | `{ status, browser, job_store, capture_store }`, no auth needed |
 | `GET` | `/docs` | Swagger UI, no auth needed |
 
@@ -735,10 +759,11 @@ These work on `/image` and `/json`, on each item of a `/batch`, and inside
 | `selector` | – | CSS selector; capture only the first visible match (`full_page` is ignored) |
 | `hide_banners` | `false` | Remove cookie and consent banners before capture |
 | `block_ads` | `false` | Block ad and tracker networks and hide ad slots. Also speeds up heavy pages. |
+| `share` | `false` | Also store the capture and return a public link (`/image` and `/json` only, see [Share links](#share-links)) |
 
 `/v1/pdf` takes `url`, `format` (default `A4`), `landscape`, `width`, `height`,
-`dark_mode`, `emulate_device`, `wait_until`, `timeout`, `hide_banners` and
-`block_ads`.
+`dark_mode`, `emulate_device`, `wait_until`, `timeout`, `hide_banners`,
+`block_ads` and `share`.
 
 ### Page data options
 
@@ -765,9 +790,10 @@ Every error has the same shape:
 | `400` | Bad parameter: wrong URL scheme, unknown device, quality out of range… |
 | `401` | Missing or wrong key, or a job polled without its token |
 | `403` | Wrong `access_token` for that job |
-| `404` | Job not found or expired |
+| `404` | Job or share link not found or expired |
 | `429` | Rate limit hit. Wait for `Retry-After` seconds. |
-| `500` | Capture failed (a timeout or a page that crashes Chromium) |
+| `500` | Capture failed (for example a page that crashes Chromium) |
+| `504` | The page didn't finish loading in time. Raise `timeout`, or use `wait_until=load`. |
 | `503` | The browser is still booting. Retry in a few seconds. |
 
 ## Configuration
@@ -801,13 +827,17 @@ on 4&nbsp;GB or more. If the process gets OOM-killed, lower it.
 ## How it works
 
 ```
-request ─▶ rate limiter ─▶ auth ─▶ FastAPI route
-                                        │
+REST /v1 ─┐
+MCP /mcp  ├─▶ rate limiter ─▶ auth ─▶ route or MCP tool
+web UI /  ┘                                    │
                                         ▼
                    shared Chromium (launched once at startup)
                                         │  wait for a free slot (semaphore)
                                         ▼
-               new isolated context ─▶ goto ─▶ screenshot / pdf ─▶ close context
+               new isolated context ─▶ goto ─▶ screenshot / pdf / read ─▶ close context
+                                        │
+                                        ▼
+                  optional: store as a share link, diff against another capture
 ```
 
 - **One browser, many contexts.** Launching Chromium for every request costs
@@ -826,14 +856,18 @@ request ─▶ rate limiter ─▶ auth ─▶ FastAPI route
 
 ```
 app/
-├── main.py        app factory, rate-limit middleware, startup/shutdown
+├── main.py        app factory, rate limiter, lifespan, mounts /mcp
 ├── auth.py        API keys
-├── routes.py      every endpoint plus auth
+├── routes.py      REST endpoints and the / page
 ├── screenshot.py  open_page(), capture logic and device presets
 ├── extract.py     metadata, links and markdown extraction
 ├── cleanup.py     cookie-banner and ad removal
 ├── browser.py     shared Chromium and the concurrency semaphore
 ├── jobs.py        job store (memory or Redis) and webhook delivery
+├── captures.py    share links (memory or Redis)
+├── diff.py        visual diff
+├── mcp_server.py  MCP tools
+├── static/        the web interface (one HTML file)
 ├── models.py      request validation
 ├── errors.py      the error envelope
 └── config.py      environment settings
@@ -863,11 +897,18 @@ Start a local instance with two test keys, then run the feature suite against
 it:
 
 ```bash
-API_KEYS=localkey,secondkey uv run uvicorn app.main:app --port 10000
+API_KEYS=localkey,secondkey RATE_LIMIT=1000 uv run uvicorn app.main:app --port 10000
 
-bash test_features.sh       # 52 checks: auth, formats, devices, batch, async, selectors,
-                            # cleanup, metadata, links, markdown, share links, diff,
-                            # MCP, errors, rate limit
+bash test_features.sh       # 53 checks: auth, formats, devices, batch, async, selectors,
+                            # cleanup, metadata, links, markdown, timeouts, share links,
+                            # diff, MCP, errors, rate limit
+```
+
+The rate-limit check needs the default limit: run it against a server started
+without `RATE_LIMIT=1000`.
+
+```bash
+bash scripts/smoke.sh       # quick check of a running server: health, auth, a capture, MCP
 ```
 
 Set `B`, `API_KEY`, `API_KEY2` or `PY` to point it at something else.
@@ -885,6 +926,7 @@ Set `B`, `API_KEY`, `API_KEY2` or `PY` to point it at something else.
 - [x] Share links for captures
 - [x] Visual diff: two pages, or a page against an earlier capture
 - [x] MCP server, so agents without a browser can use it
+- [x] Web interface
 - [ ] Page monitoring: diff a page on a schedule and call a webhook when it changes
 - [ ] `wait_for`: wait for a selector to appear before capturing
 - [ ] `hide_selectors`: hide your own list of elements (chat widgets, popups)
