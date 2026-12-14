@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import hmac
+import json
 import logging
 from typing import Optional
 
@@ -10,7 +11,7 @@ from fastapi.responses import JSONResponse
 
 from fastapi import HTTPException
 
-from app import browser as browser_mod, config, errors, jobs, screenshot
+from app import browser as browser_mod, config, errors, extract, jobs, screenshot
 from app.models import AsyncRequest, BatchRequest, ScreenshotOptions
 
 logger = logging.getLogger("pixforge.routes")
@@ -46,7 +47,7 @@ async def require_auth(request: Request):
             return config.ADMIN_API_KEY
         # Only accept a Bearer token the service itself issued (anonymous job token);
         # any other Bearer value is rejected so the endpoint is not open to anyone.
-        if token and jobs.get_job_by_token(token):
+        if token and await jobs.get_job_by_token(token):
             request.state.job_token = token
             return f"job:{token}"
         raise AuthError()
@@ -65,36 +66,6 @@ async def require_auth(request: Request):
     raise AuthError()
 
 
-async def _render_pdf(browser, opts: dict) -> bytes:
-    context_kwargs: dict = {}
-    if opts.get("emulate_device"):
-        preset = screenshot._devices().get(opts["emulate_device"])
-        if preset is None:
-            raise ValueError(f"unknown device: {opts['emulate_device']}")
-        context_kwargs.update(preset)
-    context_kwargs.setdefault("viewport", {
-        "width": int(opts.get("width", config.DEFAULT_WIDTH)),
-        "height": int(opts.get("height", config.DEFAULT_HEIGHT)),
-    })
-    context = await browser.new_context(**context_kwargs)
-    page = await context.new_page()
-    if opts.get("dark_mode"):
-        await page.emulate_media(color_scheme="dark")
-    try:
-        await page.goto(opts["url"], wait_until=opts.get("wait_until", "networkidle"),
-                        timeout=int(opts.get("timeout", config.DEFAULT_TIMEOUT_MS)))
-        pdf_kwargs = {
-            "format": opts.get("format", "A4"),
-            "landscape": bool(opts.get("landscape", False)),
-        }
-        if opts.get("margin"):
-            pdf_kwargs["margin"] = opts["margin"]
-        data = await page.pdf(**pdf_kwargs)
-    finally:
-        await context.close()
-    return data
-
-
 @router.get("/v1/screenshots/image")
 async def screenshot_image(
     request: Request,
@@ -111,6 +82,9 @@ async def screenshot_image(
     delay: int = 0,
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
+    selector: Optional[str] = None,
+    block_ads: bool = False,
+    hide_banners: bool = False,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -118,7 +92,9 @@ async def screenshot_image(
     opts = ScreenshotOptions(url=url, width=width, height=height, type=type,
                              quality=quality, full_page=full_page, dark_mode=dark_mode,
                              emulate_device=emulate_device, mobile=mobile, scale=scale,
-                             delay=delay, wait_until=wait_until, timeout=timeout).to_opts()
+                             delay=delay, wait_until=wait_until, timeout=timeout,
+                             selector=selector, block_ads=block_ads,
+                             hide_banners=hide_banners).to_opts()
     try:
         sem = browser_mod.get_semaphore()
         async with sem:
@@ -148,6 +124,9 @@ async def screenshot_json(
     delay: int = 0,
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
+    selector: Optional[str] = None,
+    block_ads: bool = False,
+    hide_banners: bool = False,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -155,7 +134,9 @@ async def screenshot_json(
     opts = ScreenshotOptions(url=url, width=width, height=height, type=type,
                              quality=quality, full_page=full_page, dark_mode=dark_mode,
                              emulate_device=emulate_device, mobile=mobile, scale=scale,
-                             delay=delay, wait_until=wait_until, timeout=timeout).to_opts()
+                             delay=delay, wait_until=wait_until, timeout=timeout,
+                             selector=selector, block_ads=block_ads,
+                             hide_banners=hide_banners).to_opts()
     try:
         result = await screenshot.capture_to_result(opts)
     except ValueError as e:
@@ -179,19 +160,22 @@ async def pdf_route(
     emulate_device: Optional[str] = None,
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
+    block_ads: bool = False,
+    hide_banners: bool = False,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
         return errors.unavailable()
     opts = {"url": url, "format": format, "landscape": landscape,
             "dark_mode": dark_mode, "emulate_device": emulate_device,
-            "wait_until": wait_until, "timeout": timeout}
+            "wait_until": wait_until, "timeout": timeout,
+            "block_ads": block_ads, "hide_banners": hide_banners}
     if width: opts["width"] = width
     if height: opts["height"] = height
     try:
         sem = browser_mod.get_semaphore()
         async with sem:
-            data = await _render_pdf(browser_mod.get_browser(), opts)
+            data = await screenshot.render_pdf(browser_mod.get_browser(), opts)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options"})
     except Exception as e:
@@ -230,7 +214,7 @@ async def async_image(req: AsyncRequest, request: Request,
                       _auth: str = Depends(require_auth)):
     if not browser_mod.is_ready():
         return errors.unavailable()
-    job = jobs.create_job(req.url, req.webhook_url, req.webhook_secret)
+    job = await jobs.create_job(req.url, req.webhook_url, req.webhook_secret)
     opts = ScreenshotOptions(url=req.url, **(req.options or {})).to_opts()
     asyncio.create_task(_run_job(job.job_id, opts))
     return JSONResponse({
@@ -243,10 +227,11 @@ async def async_image(req: AsyncRequest, request: Request,
 
 
 async def _run_job(job_id: str, opts: dict) -> None:
-    job = jobs.get_job(job_id)
+    job = await jobs.get_job(job_id)
     if job is None:
         return
     job.status = "processing"
+    await jobs.save_job(job)
     try:
         result = await screenshot.capture_to_result(opts)
         job.result = result
@@ -255,6 +240,7 @@ async def _run_job(job_id: str, opts: dict) -> None:
         job.error = str(e)
         job.status = "failed"
     job.finished_at = jobs._now()
+    await jobs.save_job(job)
     await jobs.fire_webhook(job)
 
 
@@ -266,7 +252,7 @@ def _iso(ts: float) -> str:
 @router.get("/v1/jobs/{job_id}")
 async def job_status(job_id: str, request: Request,
                      authorization: Optional[str] = Header(None)):
-    job = jobs.get_job(job_id)
+    job = await jobs.get_job(job_id)
     if job is None:
         return errors.not_found("Job not found or expired (jobs expire after 24h).")
     # The job id travels in URLs and logs, so it is not a secret: always require
@@ -282,6 +268,86 @@ async def job_status(job_id: str, request: Request,
     return JSONResponse(jobs.public_view(job))
 
 
+# --- Page data extraction (metadata, links, markdown) -----------------------
+
+def _extract_opts(url: str, wait_until: str, timeout: int, delay: int,
+                  block_ads: bool) -> dict:
+    # Reuse ScreenshotOptions for the shared url / wait_until validation.
+    return ScreenshotOptions(url=url, wait_until=wait_until, timeout=timeout,
+                             delay=delay, block_ads=block_ads).to_opts()
+
+
+async def _run_extract(fn, opts: dict, **kwargs):
+    if not browser_mod.is_ready():
+        return errors.unavailable()
+    try:
+        async with browser_mod.get_semaphore():
+            data = await fn(browser_mod.get_browser(), opts, **kwargs)
+    except ValueError as e:
+        return errors.bad_request(str(e), {"param": "options", "reason": str(e)})
+    except Exception as e:
+        logger.exception("extraction failed")
+        detail = {"error": str(e)} if config.DEBUG else None
+        return errors.server_error(details=detail)
+    return JSONResponse(data)
+
+
+@router.get("/v1/metadata")
+async def metadata_route(
+    request: Request,
+    url: str = Query(...),
+    wait_until: str = "networkidle",
+    timeout: int = config.DEFAULT_TIMEOUT_MS,
+    delay: int = 0,
+    block_ads: bool = False,
+    _auth: str = Depends(require_auth),
+):
+    """Title, description, canonical URL, Open Graph / Twitter tags, favicon."""
+    opts = _extract_opts(url, wait_until, timeout, delay, block_ads)
+    return await _run_extract(extract.get_metadata, opts)
+
+
+@router.get("/v1/links")
+async def links_route(
+    request: Request,
+    url: str = Query(...),
+    scope: str = "all",
+    wait_until: str = "networkidle",
+    timeout: int = config.DEFAULT_TIMEOUT_MS,
+    delay: int = 0,
+    block_ads: bool = False,
+    _auth: str = Depends(require_auth),
+):
+    """Every link on the page. scope = all | internal | external."""
+    opts = _extract_opts(url, wait_until, timeout, delay, block_ads)
+    return await _run_extract(extract.get_links, opts, scope=scope)
+
+
+@router.get("/v1/markdown")
+async def markdown_route(
+    request: Request,
+    url: str = Query(...),
+    main_only: bool = True,
+    images: bool = True,
+    format: str = "json",
+    wait_until: str = "networkidle",
+    timeout: int = config.DEFAULT_TIMEOUT_MS,
+    delay: int = 0,
+    block_ads: bool = False,
+    _auth: str = Depends(require_auth),
+):
+    """The page as clean Markdown. format=json (default) or text."""
+    if format not in ("json", "text"):
+        return errors.bad_request("format must be json|text", {"param": "format"})
+    opts = _extract_opts(url, wait_until, timeout, delay, block_ads)
+    result = await _run_extract(extract.get_markdown, opts,
+                                main_only=main_only, images=images)
+    if format == "text" and result.status_code == 200:
+        body = json.loads(result.body)
+        return Response(content=body["markdown"], media_type="text/markdown; charset=utf-8")
+    return result
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -291,7 +357,8 @@ async def devices_route(request: Request, _auth: str = Depends(require_auth)):
 # Health checks — no auth.
 @router.get("/healthz")
 async def healthz():
-    return JSONResponse({"status": "ok", "browser": browser_mod.is_ready()})
+    return JSONResponse({"status": "ok", "browser": browser_mod.is_ready(),
+                         "job_store": jobs.store_name()})
 
 
 @router.get("/")
@@ -307,5 +374,8 @@ async def root():
             "POST /v1/async/screenshots/image",
             "GET /v1/jobs/{job_id}",
             "GET /v1/devices",
+            "GET /v1/metadata",
+            "GET /v1/links",
+            "GET /v1/markdown",
         ],
     })

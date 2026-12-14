@@ -1,7 +1,7 @@
 <h1 align="center">Pixforge</h1>
 
 <p align="center">
-  Turn any URL into a screenshot or PDF with one HTTP call.<br>
+  Turn any URL into a screenshot, PDF, Markdown or metadata with one HTTP call.<br>
   Self-hosted, a single Docker container, comfortable on 512&nbsp;MB of RAM.
 </p>
 
@@ -33,9 +33,10 @@ curl -H "Authorization: Bearer $PIXFORGE_API_KEY" \
 
 Pixforge is a small FastAPI service wrapped around a headless Chromium. Use it
 for link previews, Open Graph images, visual regression checks, archiving pages,
-or giving an AI agent a pair of eyes. It covers what the paid screenshot APIs do
-(full page, dark mode, device emulation, PDFs, batches, async jobs with signed
-webhooks) and you can run it on a free Render instance.
+or giving an AI agent a pair of eyes (and clean Markdown to read). It covers what
+the paid screenshot APIs do (full page, dark mode, device emulation, element
+shots, banner and ad removal, PDFs, batches, async jobs with signed webhooks) and
+you can run it on a free Render instance.
 
 ## Features
 
@@ -44,17 +45,23 @@ webhooks) and you can run it on a free Render instance.
 - **Dark mode** through `prefers-color-scheme: dark`
 - **133 device presets** (iPhone, Pixel, iPad, Galaxy…) from Playwright's registry
 - **Retina output** with `scale=2`
+- **Element screenshots**: pass a CSS `selector` and get just that element
+- **Clean captures**: `hide_banners` removes cookie and consent pop-ups, `block_ads` blocks ad networks
+- **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
 - **Batches** of up to 10 URLs in one request
-- **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256
+- **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256, with an optional Redis store so they survive restarts
 - **Rate limiting per key**, with `X-RateLimit-*` headers and `429 Retry-After`
 - **Uniform JSON errors**, with interactive Swagger docs at `/docs`
 - **Built for low memory**: one shared browser, an isolated context per request, fonts and media blocked
 
 ## Examples
 
-Every image here came straight out of Pixforge, unedited.
+Every image here came straight out of Pixforge, unedited. Click one to open it
+full size.
 
-**Desktop** at `width=1440&height=900`:
+### Desktop
+
+`width=1440&height=900`
 
 <table>
   <tr>
@@ -67,8 +74,10 @@ Every image here came straight out of Pixforge, unedited.
   </tr>
 </table>
 
-**Phone** with `emulate_device=iPhone 15 Pro`. One parameter sets the viewport,
-pixel ratio, user agent and touch support:
+### Phone
+
+`emulate_device=iPhone 15 Pro`: one parameter sets the viewport, pixel ratio,
+user agent and touch support.
 
 <p align="center">
   <img src="docs/assets/apple-phone.jpg" alt="apple.com emulated on an iPhone 15 Pro" width="250">
@@ -76,21 +85,64 @@ pixel ratio, user agent and touch support:
   <img src="docs/assets/linear-phone.jpg" alt="linear.app emulated on an iPhone 15 Pro" width="250">
 </p>
 
-**Light vs dark** with `dark_mode=true`. Same URL, same viewport:
+### Before / after
+
+**Cookie banner.** `hide_banners=true` blocks consent-manager scripts and hides
+any banner that still shows up, including self-hosted ones like Stripe's.
 
 <table>
   <tr>
-    <td><img src="docs/assets/github-light.jpg" alt="Light mode capture"></td>
-    <td><img src="docs/assets/github-dark.jpg" alt="Dark mode capture"></td>
+    <th>Default</th>
+    <th><code>hide_banners=true</code></th>
   </tr>
   <tr>
-    <td align="center"><sub>default</sub></td>
-    <td align="center"><sub><code>dark_mode=true</code></sub></td>
+    <td><img src="docs/assets/stripe-banner.jpg" alt="stripe.com with its cookie banner in the bottom right"></td>
+    <td><img src="docs/assets/stripe-clean.jpg" alt="stripe.com with the cookie banner removed"></td>
   </tr>
 </table>
 
-**Full page** with `full_page=true`. One request returns the whole scroll height.
-This one is a long GitHub README at 1280&times;15027&nbsp;px:
+**Ads.** `block_ads=true` stops ad and tracker networks before they load. On
+this news homepage it removes a full-screen takeover ad and the side skins. It
+also makes captures faster: without it, the same page never went network-idle
+and timed out at 30&nbsp;s. With it, the page loaded in under 4&nbsp;s.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>block_ads=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/news-ads-on.jpg" alt="News homepage covered by a full-screen ad and side ad skins"></td>
+    <td><img src="docs/assets/news-ads-off.jpg" alt="The same homepage with ads blocked"></td>
+  </tr>
+</table>
+
+**Light / dark.** `dark_mode=true` emulates `prefers-color-scheme: dark`, so
+sites with a dark theme render it.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>dark_mode=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/github-light.jpg" alt="GitHub repository page in light mode"></td>
+    <td><img src="docs/assets/github-dark.jpg" alt="GitHub repository page in dark mode"></td>
+  </tr>
+</table>
+
+### One element
+
+`selector=h1` crops the capture to the first visible match:
+
+<p align="center">
+  <img src="docs/assets/linear-h1.png" alt="Only the h1 headline of linear.app" width="640">
+</p>
+
+### Full page
+
+`full_page=true` returns the whole scroll height in one request. This one is a
+long GitHub README at 1280&times;15027&nbsp;px:
 
 <p align="center">
   <a href="docs/assets/example-full-page.jpg">
@@ -192,6 +244,48 @@ await writeFile("shot.jpg", Buffer.from(await res.arrayBuffer()));
 ```
 </details>
 
+### Page data: metadata, links, Markdown
+
+The same browser that takes screenshots can read the page for you. JavaScript
+runs first, so single-page apps work too.
+
+```bash
+# Title, description, canonical URL, Open Graph + Twitter tags, favicon
+curl -H "$K" "$B/v1/metadata?url=https://github.com"
+
+# Every link, absolute and de-duplicated; scope=internal|external to filter
+curl -H "$K" "$B/v1/links?url=https://example.com&scope=external"
+
+# The main content as Markdown (nav, footer and sidebars removed)
+curl -H "$K" "$B/v1/markdown?url=https://en.wikipedia.org/wiki/Screenshot&format=text"
+```
+
+<details>
+<summary>Sample <code>/v1/metadata</code> response</summary>
+
+```json
+{
+  "url": "https://github.com/karanmourya/urltoscreenshot",
+  "final_url": "https://github.com/karanmourya/urltoscreenshot",
+  "status": 200,
+  "title": "GitHub - karanmourya/urltoscreenshot: Pixforge: a self-hostable API ...",
+  "description": "Pixforge: a self-hostable API that turns URLs into screenshots and PDFs. ...",
+  "lang": "en",
+  "theme_color": "#1e2327",
+  "favicon": "https://github.githubassets.com/favicons/favicon.png",
+  "icons": [{ "href": "https://github.githubassets.com/favicons/favicon.svg", "rel": "icon", "type": "image/svg+xml", "sizes": null }],
+  "open_graph": {
+    "image": "https://opengraph.githubassets.com/.../karanmourya/urltoscreenshot",
+    "image:width": "1200",
+    "image:height": "600",
+    "site_name": "GitHub",
+    "type": "object"
+  },
+  "twitter": { "card": "summary_large_image", "site": "@github" }
+}
+```
+</details>
+
 ### Async jobs and webhooks
 
 Long pages can take a while. Submit a job and get a `202` back straight away:
@@ -222,7 +316,9 @@ function isValid(rawBody, signature, secret) {
 }
 ```
 
-Jobs live in memory and expire after 24 hours.
+Jobs expire after 24 hours. They live in memory unless you set
+`PIXFORGE_REDIS_URL`. With Redis, jobs survive restarts and any instance can
+answer a poll.
 
 ## API reference
 
@@ -235,7 +331,10 @@ Jobs live in memory and expire after 24 hours.
 | `POST` | `/v1/async/screenshots/image` | `202` with `job_id` and `access_token` |
 | `GET` | `/v1/jobs/{job_id}` | Job status and result |
 | `GET` | `/v1/devices` | Names you can pass to `emulate_device` |
-| `GET` | `/healthz` | `{ status, browser }`, no auth needed |
+| `GET` | `/v1/metadata` | Title, description, canonical, Open Graph, Twitter, icons, favicon |
+| `GET` | `/v1/links` | `{ count, totals, links[] }` with `href`, `text`, `type`, `nofollow` |
+| `GET` | `/v1/markdown` | `{ title, word_count, markdown }`, or `text/markdown` with `format=text` |
+| `GET` | `/healthz` | `{ status, browser, job_store }`, no auth needed |
 | `GET` | `/docs` | Swagger UI, no auth needed |
 
 ### Screenshot options
@@ -257,9 +356,25 @@ These work on `/image` and `/json`, on each item of a `/batch`, and inside
 | `delay` | `0` | Milliseconds to wait after load, for animations |
 | `wait_until` | `networkidle` | `load`, `domcontentloaded` or `networkidle` |
 | `timeout` | `10000` | Navigation timeout in milliseconds |
+| `selector` | – | CSS selector; capture only the first visible match (`full_page` is ignored) |
+| `hide_banners` | `false` | Remove cookie and consent banners before capture |
+| `block_ads` | `false` | Block ad and tracker networks and hide ad slots. Also speeds up heavy pages. |
 
 `/v1/pdf` takes `url`, `format` (default `A4`), `landscape`, `width`, `height`,
-`dark_mode`, `emulate_device`, `wait_until` and `timeout`.
+`dark_mode`, `emulate_device`, `wait_until`, `timeout`, `hide_banners` and
+`block_ads`.
+
+### Page data options
+
+`/v1/metadata`, `/v1/links` and `/v1/markdown` all take `url`, `wait_until`,
+`timeout`, `delay` and `block_ads`, plus:
+
+| Endpoint | Param | Default | Description |
+|---|---|---|---|
+| `/v1/links` | `scope` | `all` | `all`, `internal` or `external` |
+| `/v1/markdown` | `main_only` | `true` | Keep only the main article. `false` converts the whole page. |
+| `/v1/markdown` | `images` | `true` | `false` drops images from the output |
+| `/v1/markdown` | `format` | `json` | `text` returns raw `text/markdown` |
 
 ### Errors
 
@@ -293,6 +408,7 @@ Everything is set through environment variables (see [`app/config.py`](app/confi
 | `PIXFORGE_QUALITY` | `80` | Default JPEG quality |
 | `PIXFORGE_TIMEOUT_MS` | `10000` | Default navigation timeout |
 | `PIXFORGE_JOB_TTL` | `86400` | How long async jobs are kept, in seconds |
+| `PIXFORGE_REDIS_URL` | – | e.g. `redis://localhost:6379/0`. Store async jobs in Redis instead of memory. |
 | `PIXFORGE_RAPIDAPI_PROXY_SECRET` | – | Only accept traffic from RapidAPI ([details](docs/deployment.md#selling-it-on-rapidapi)) |
 | `PIXFORGE_DEBUG` | `false` | Include the real exception in `500` responses. Development only. |
 | `PIXFORGE_NAME` | `Pixforge` | Product name. Also sets the webhook header (`X-<name>-Signature`). |
@@ -322,16 +438,20 @@ request ─▶ rate limiter ─▶ auth ─▶ FastAPI route
   so pages load noticeably faster. The trade-off: text renders in system fonts.
   Remove `font` from `BLOCKED_RESOURCE_TYPES` in `config.py` if you need exact
   typography.
-- **No database.** Async jobs live in a dict that a background sweep cleans up.
-  The trade-off: jobs are lost on restart.
+- **No database required.** By default async jobs live in memory and are lost on
+  restart. Point `PIXFORGE_REDIS_URL` at a Redis instance and they persist with
+  the same TTL. If Redis is unreachable at boot, Pixforge logs it and falls back
+  to memory instead of refusing to start.
 
 ```
 app/
 ├── main.py        app factory, rate-limit middleware, startup/shutdown
 ├── routes.py      every endpoint plus auth
-├── screenshot.py  capture logic and device presets
+├── screenshot.py  open_page(), capture logic and device presets
+├── extract.py     metadata, links and markdown extraction
+├── cleanup.py     cookie-banner and ad removal
 ├── browser.py     shared Chromium and the concurrency semaphore
-├── jobs.py        in-memory job store and webhook delivery
+├── jobs.py        job store (memory or Redis) and webhook delivery
 ├── models.py      request validation
 ├── errors.py      the error envelope
 └── config.py      environment settings
@@ -349,22 +469,32 @@ a VPS). See **[docs/deployment.md](docs/deployment.md)** for:
 
 ## Testing
 
-Start a local instance, then run the feature suite against it:
+Start a local instance with the test key and RapidAPI secret, then run the
+feature suite against it:
 
 ```bash
-bash test_features.sh       # 24 checks: formats, devices, batch, async, webhooks, errors, rate limit
+PIXFORGE_API_KEY=localkey PIXFORGE_RAPIDAPI_PROXY_SECRET=testsecret \
+  uv run uvicorn app.main:app --port 10000
+
+bash test_features.sh       # 36 checks: auth, formats, devices, batch, async, selectors,
+                            # cleanup, metadata, links, markdown, errors, rate limit
 ```
+
+Set `B`, `API_KEY`, `RAPID_SECRET` or `PY` to point it at something else.
 
 [`TEST_REPORT.md`](TEST_REPORT.md) has the results of the last run.
 
 ## Roadmap
 
-- [ ] `/v1/metadata`: title, Open Graph tags, favicon
-- [ ] `/v1/markdown`: the page as clean Markdown
-- [ ] `/v1/links`: every link on the page
-- [ ] Element screenshots via a CSS selector
-- [ ] Hide cookie banners and ads before capture
-- [ ] Optional Redis job store, so jobs survive restarts
+- [x] `/v1/metadata`: title, Open Graph tags, favicon
+- [x] `/v1/markdown`: the page as clean Markdown
+- [x] `/v1/links`: every link on the page
+- [x] Element screenshots via a CSS selector
+- [x] Hide cookie banners and ads before capture
+- [x] Optional Redis job store, so jobs survive restarts
+- [ ] `wait_for`: wait for a selector to appear before capturing
+- [ ] `hide_selectors`: hide your own list of elements (chat widgets, popups)
+- [ ] Run async jobs on a separate worker, so a crash mid-job isn't lost
 
 Ideas and PRs are welcome. Open an issue first if it's something big.
 

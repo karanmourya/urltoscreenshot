@@ -3,6 +3,7 @@
 - [Render (free tier)](#render-free-tier)
 - [Keeping a free instance awake](#keeping-a-free-instance-awake)
 - [Any other Docker host](#any-other-docker-host)
+- [Persisting async jobs with Redis](#persisting-async-jobs-with-redis)
 - [Selling it on RapidAPI](#selling-it-on-rapidapi)
 - [Rate limits](#rate-limits)
 - [Production checklist](#production-checklist)
@@ -58,6 +59,28 @@ docker run -d --restart unless-stopped -p 10000:10000 \
 `--shm-size` gives Chromium room for its shared memory. Use the container's
 `/healthz` as the health check.
 
+## Persisting async jobs with Redis
+
+By default async jobs live in memory, so a restart or a free-tier sleep loses
+them. Point Pixforge at Redis and they survive:
+
+```bash
+PIXFORGE_REDIS_URL=redis://default:<password>@<host>:6379/0
+```
+
+Any Redis 6+ works: Upstash and Redis Cloud have free tiers, or use Render Key
+Value. Use `rediss://` for TLS. Jobs keep their 24-hour expiry, and Redis
+deletes them on its own.
+
+You can also run several Pixforge instances behind a load balancer: any
+instance can answer a poll. The capture itself still runs on the instance that
+accepted the job, so a job that was mid-capture during a crash stays
+`processing` until it expires.
+
+`/healthz` shows which store is active (`"job_store": "redis"` or `"memory"`).
+If Redis can't be reached at boot, Pixforge logs an error and falls back to
+memory instead of failing to start.
+
 ## Selling it on RapidAPI
 
 RapidAPI sits in front of your instance. It handles signups, plans and billing,
@@ -98,4 +121,5 @@ lower tiers, and this variable is the hard ceiling for everyone.
 - [ ] `PIXFORGE_RAPIDAPI_PROXY_SECRET` is set if you sell through RapidAPI
 - [ ] `PIXFORGE_CONCURRENCY` matches your RAM
 - [ ] Something is pinging `/healthz`
+- [ ] `PIXFORGE_REDIS_URL` is set if async jobs must survive restarts
 - [ ] Your webhook receivers check `X-Pixforge-Signature`

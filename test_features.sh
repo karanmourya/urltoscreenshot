@@ -1,8 +1,15 @@
 #!/usr/bin/env bash
 # Pixforge full feature test suite — run from project root.
+#
+# Start the server with the same admin key and RapidAPI proxy secret first:
+#   PIXFORGE_API_KEY=localkey PIXFORGE_RAPIDAPI_PROXY_SECRET=testsecret \
+#     uv run uvicorn app.main:app --port 10000
+# Override B / API_KEY / RAPID_SECRET / PY via env if yours differ.
 set -u
-B="http://127.0.0.1:10000"
-K="Authorization: Bearer localkey"
+B="${B:-http://127.0.0.1:10000}"
+K="Authorization: Bearer ${API_KEY:-localkey}"
+RS="${RAPID_SECRET:-testsecret}"
+PY="${PY:-$PY}"
 pass=0; fail=0
 log(){ echo "$1"; }
 check(){ # desc expected_code actual_code extra
@@ -13,11 +20,14 @@ check(){ # desc expected_code actual_code extra
 
 echo "=== AUTH ==="
 check "no auth -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$B/v1/devices")"
-check "RapidAPI header path" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' "$B/v1/devices")"
+# RapidAPI traffic is trusted only when it carries the proxy secret RapidAPI injects.
+check "RapidAPI proxy-secret path" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' -H "X-RapidAPI-Proxy-Secret: $RS" "$B/v1/devices")"
+check "RapidAPI key without proxy secret -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' "$B/v1/devices")"
+check "RapidAPI wrong proxy secret -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' -H 'X-RapidAPI-Key: rk' -H 'X-RapidAPI-Proxy-Secret: wrong' "$B/v1/devices")"
 check "Bearer admin path" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices")"
 
 echo "=== DEVICES ==="
-DC=$(curl -s -H "$K" "$B/v1/devices" | uv run python -c "import sys,json;print(json.load(sys.stdin)['count'])")
+DC=$(curl -s -H "$K" "$B/v1/devices" | $PY -c "import sys,json;print(json.load(sys.stdin)['count'])")
 check "devices list returns >=100" 133 "$DC" ""
 
 echo "=== SYNC IMAGE (jpeg) ==="
@@ -31,7 +41,7 @@ curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&type=png" -o /t
 check "image png -> 200 + file>1KB" 200 "$([ $(wc -c < /tmp/t_img.png) -gt 1000 ] && echo 200 || echo 0)" "bytes=$(wc -c < /tmp/t_img.png)"
 
 echo "=== SYNC JSON ==="
-JB=$(curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&dark_mode=true&full_page=false" | uv run python -c "import sys,json,base64;d=json.load(sys.stdin);print(len(base64.b64decode(d['image'])))")
+JB=$(curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&dark_mode=true&full_page=false" | $PY -c "import sys,json,base64;d=json.load(sys.stdin);print(len(base64.b64decode(d['image'])))")
 check "json -> 200 + image bytes" 200 "$([ "${JB:-0}" -gt 1000 ] && echo 200 || echo 0)" "bytes=$JB"
 
 echo "=== PARAM: emulate_device (iPhone 14) ==="
@@ -57,7 +67,7 @@ check "pdf -> 200 + valid" 200 "$([ "$PDFT" = "PDF document" ] && echo 200 || ec
 
 echo "=== BATCH (2 urls) ==="
 BR=$(curl -s -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/batch" -d '{"requests":[{"url":"https://example.com"},{"url":"https://example.org"}]}')
-BOUT=$(echo "$BR" | uv run python -c "import sys,json;d=json.load(sys.stdin);print(d['total'],d['successful'],d['failed'])")
+BOUT=$(echo "$BR" | $PY -c "import sys,json;d=json.load(sys.stdin);print(d['total'],d['successful'],d['failed'])")
 check "batch 2 -> total2 ok2 fail0" 200 "$(echo $BOUT | grep -q '2 2 0' && echo 200 || echo 0)" "$BOUT"
 
 echo "=== BATCH limit (11 -> 422) ==="
@@ -75,18 +85,18 @@ check "quality=200 -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K"
 
 echo "=== ASYNC job ==="
 J=$(curl -s -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/async/screenshots/image" -d '{"url":"https://example.com","options":{"width":600}}')
-T=$(echo "$J" | uv run python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-JID=$(echo "$J" | uv run python -c "import sys,json;print(json.load(sys.stdin)['job_id'])")
+T=$(echo "$J" | $PY -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
+JID=$(echo "$J" | $PY -c "import sys,json;print(json.load(sys.stdin)['job_id'])")
 check "async submit -> 202" 202 "$(echo "$J" | grep -q job_id && echo 202 || echo 0)"
 # poll
 ST="pending"
 for i in $(seq 1 15); do
   R=$(curl -s -H "Authorization: Bearer $T" "$B/v1/jobs/$JID")
-  ST=$(echo "$R" | uv run python -c "import sys,json;print(json.load(sys.stdin).get('status'))" 2>/dev/null)
+  ST=$(echo "$R" | $PY -c "import sys,json;print(json.load(sys.stdin).get('status'))" 2>/dev/null)
   [ "$ST" = "completed" ] && break; sleep 1
 done
 check "async job completes" "completed" "$ST"
-FR=$(curl -s -H "Authorization: Bearer $T" "$B/v1/jobs/$JID" | uv run python -c "import sys,json;d=json.load(sys.stdin);print('done' if d['status']=='completed' and d['result'] else 'fail')")
+FR=$(curl -s -H "Authorization: Bearer $T" "$B/v1/jobs/$JID" | $PY -c "import sys,json;d=json.load(sys.stdin);print('done' if d['status']=='completed' and d['result'] else 'fail')")
 check "async result has image" "done" "$FR"
 
 echo "=== ASYNC wrong token -> 403 ==="
@@ -94,6 +104,32 @@ check "wrong job token -> 403" 403 "$(curl -s -o /dev/null -w '%{http_code}' -H 
 
 echo "=== ASYNC unknown job -> 404 ==="
 check "unknown job -> 404" 404 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/jobs/doesnotexist")"
+
+echo "=== ASYNC poll without token -> 401 ==="
+check "job poll without token -> 401" 401 "$(curl -s -o /dev/null -w '%{http_code}' "$B/v1/jobs/$JID")"
+
+echo "=== ELEMENT SCREENSHOT (selector) ==="
+check "selector=p -> 200" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=p")"
+check "selector with no match -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=%23does-not-exist")"
+check "malformed selector -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&selector=div%5B%5B")"
+
+echo "=== CLEANUP (hide_banners, block_ads) ==="
+check "hide_banners+block_ads -> 200" 200 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/screenshots/image?url=https://example.com&hide_banners=true&block_ads=true")"
+
+echo "=== METADATA ==="
+MT=$(curl -s -H "$K" "$B/v1/metadata?url=https://example.com" | $PY -c "import sys,json;print(json.load(sys.stdin)['title'])")
+check "metadata title" "Example Domain" "$MT"
+
+echo "=== LINKS ==="
+LC=$(curl -s -H "$K" "$B/v1/links?url=https://example.com&scope=external" | $PY -c "import sys,json;d=json.load(sys.stdin);print('ok' if d['count']>=1 and all(l['type']=='external' for l in d['links']) else 'bad')")
+check "links scope=external" ok "$LC"
+check "links bad scope -> 400" 400 "$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/links?url=https://example.com&scope=nope")"
+
+echo "=== MARKDOWN ==="
+MD=$(curl -s -H "$K" "$B/v1/markdown?url=https://example.com" | $PY -c "import sys,json;print('ok' if 'Learn more' in json.load(sys.stdin)['markdown'] else 'bad')")
+check "markdown json" ok "$MD"
+CT=$(curl -s -o /dev/null -w '%{content_type}' -H "$K" "$B/v1/markdown?url=https://example.com&format=text" | cut -d';' -f1)
+check "markdown format=text" text/markdown "$CT"
 
 echo "=== RATE LIMIT (10/min) ==="
 N=0; for i in $(seq 1 13); do C=$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices"); [ "$C" = "429" ] && N=$((N+1)); done
