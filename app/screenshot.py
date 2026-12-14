@@ -5,6 +5,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 from playwright.async_api import Browser, async_playwright
+from playwright.async_api import Error as PlaywrightError
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from app import browser as browser_mod, config
 
@@ -109,8 +111,28 @@ async def capture(browser: Browser, opts: dict) -> tuple[bytes, str]:
             shot_kwargs["quality"] = int(opts.get("quality", config.DEFAULT_QUALITY))
             media_type = "image/jpeg"
 
-        data = await page.screenshot(**shot_kwargs)
+        selector = opts.get("selector")
+        if selector:
+            data = await _capture_element(page, selector, shot_kwargs, opts)
+        else:
+            data = await page.screenshot(**shot_kwargs)
     return data, media_type
+
+
+async def _capture_element(page, selector: str, shot_kwargs: dict, opts: dict) -> bytes:
+    """Screenshot the first visible element matching a CSS selector."""
+    shot_kwargs = {k: v for k, v in shot_kwargs.items() if k != "full_page"}
+    wait_ms = min(5000, int(opts.get("timeout", config.DEFAULT_TIMEOUT_MS)))
+    # Skip hidden matches (e.g. a mobile-only copy of the same element).
+    locator = page.locator(f"{selector} >> visible=true").first
+    try:
+        await locator.wait_for(state="visible", timeout=wait_ms)
+    except PlaywrightTimeout:
+        raise ValueError(f"selector matched no visible element: {selector}")
+    except PlaywrightError as e:
+        # Malformed selectors surface here ("Unexpected token ...").
+        raise ValueError(f"invalid selector: {selector}") from e
+    return await locator.screenshot(**shot_kwargs)
 
 
 async def render_pdf(browser: Browser, opts: dict) -> bytes:
@@ -137,6 +159,6 @@ async def capture_to_result(opts: dict) -> dict:
         "options": {k: opts.get(k) for k in (
             "width", "height", "type", "quality", "full_page",
             "dark_mode", "emulate_device", "mobile", "scale",
-            "delay", "wait_until", "timeout",
+            "delay", "wait_until", "timeout", "selector",
         )},
     }

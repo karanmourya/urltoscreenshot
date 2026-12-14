@@ -81,6 +81,7 @@ async def screenshot_image(
     delay: int = 0,
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
+    selector: Optional[str] = None,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -88,7 +89,8 @@ async def screenshot_image(
     opts = ScreenshotOptions(url=url, width=width, height=height, type=type,
                              quality=quality, full_page=full_page, dark_mode=dark_mode,
                              emulate_device=emulate_device, mobile=mobile, scale=scale,
-                             delay=delay, wait_until=wait_until, timeout=timeout).to_opts()
+                             delay=delay, wait_until=wait_until, timeout=timeout,
+                             selector=selector).to_opts()
     try:
         sem = browser_mod.get_semaphore()
         async with sem:
@@ -118,6 +120,7 @@ async def screenshot_json(
     delay: int = 0,
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
+    selector: Optional[str] = None,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -125,7 +128,8 @@ async def screenshot_json(
     opts = ScreenshotOptions(url=url, width=width, height=height, type=type,
                              quality=quality, full_page=full_page, dark_mode=dark_mode,
                              emulate_device=emulate_device, mobile=mobile, scale=scale,
-                             delay=delay, wait_until=wait_until, timeout=timeout).to_opts()
+                             delay=delay, wait_until=wait_until, timeout=timeout,
+                             selector=selector).to_opts()
     try:
         result = await screenshot.capture_to_result(opts)
     except ValueError as e:
