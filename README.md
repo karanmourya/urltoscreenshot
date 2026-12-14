@@ -1,525 +1,361 @@
-# Pixforge — URL-to-Screenshot & PDF API
+<h1 align="center">Pixforge</h1>
 
-> A lightweight, self-hostable screenshot API built for **Render** (free tier) and
-> publishing on **RapidAPI**. One Chromium instance, reused per request, tuned for
-> ~512 MB RAM. Capture screenshots, full-page PNG/JPEG, dark-mode, device-emulated
-> shots, PDFs, and async jobs with HMAC-signed webhooks.
+<p align="center">
+  Turn any URL into a screenshot or PDF with one HTTP call.<br>
+  Self-hosted, a single Docker container, comfortable on 512&nbsp;MB of RAM.
+</p>
 
-This README is the **complete A→Z guide** for *you*: what the project is, how it
-works, how to host it on Render, how to list it on RapidAPI, how to use it
-directly (without RapidAPI), how to tune rate limits/concurrency, and best
-practices.
+<p align="center">
+  <img alt="Python 3.11+" src="https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white">
+  <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white">
+  <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.49-2EAD33?logo=playwright&logoColor=white">
+  <img alt="Docker" src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white">
+  <img alt="Render free tier" src="https://img.shields.io/badge/Render-free%20tier-46E3B7?logo=render&logoColor=white">
+</p>
 
----
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="#api-reference">API reference</a> ·
+  <a href="#configuration">Configuration</a> ·
+  <a href="docs/deployment.md">Deploying</a>
+</p>
 
-## Table of Contents
-
-1. [What this project is](#1-what-this-project-is)
-2. [Project structure](#2-project-structure)
-3. [How it works (architecture)](#3-how-it-works-architecture)
-4. [Endpoints at a glance](#4-endpoints-at-a-glance)
-5. [Configuration / environment variables](#5-configuration--environment-variables)
-6. [Local development & testing](#6-local-development--testing)
-7. [Host on Render (step-by-step)](#7-host-on-render-step-by-step)
-8. [Keep the free tier awake](#8-keep-the-free-tier-awake)
-9. [Use it WITHOUT RapidAPI (direct / external)](#9-use-it-without-rapidapi-direct--external)
-10. [List & sell on RapidAPI (step-by-step)](#10-list--sell-on-rapidapi-step-by-step)
-11. [Set a custom rate limit](#11-set-a-custom-rate-limit)
-12. [Tuning concurrency & performance](#12-tuning-concurrency--performance)
-13. [Webhooks (async jobs)](#13-webhooks-async-jobs)
-14. [Error handling](#14-error-handling)
-15. [Best practices](#15-best-practices)
-16. [Going beyond (Phase 2 ideas)](#16-going-beyond-phase-2-ideas)
-
----
-
-## 1. What this project is
-
-Pixforge turns a URL into a screenshot or PDF through a simple HTTP API. It is
-designed to:
-
-- Run cheaply on **Render Free** (512 MB RAM, spins down when idle).
-- Be a **drop-in alternative** to commercial screenshot APIs (Urlbox,
-  ScreenshotOne, APIRobots) — same endpoint shape, so existing RapidAPI
-  consumers can switch by changing the host + key.
-- Work **both** behind RapidAPI *and* standalone (you can use it privately or
-  expose it to your own apps).
-
-It is **not** a multi-tenant SaaS with billing — billing happens on RapidAPI.
-Pixforge just serves screenshots and enforces a per-key rate limit.
-
----
-
-## 2. Project structure
-
-```
-urltoscreenshot/
-├── app/
-│   ├── main.py        # FastAPI app factory, lifecycle, rate-limit middleware
-│   ├── config.py      # All env-driven settings (single source of truth)
-│   ├── browser.py     # Global Chromium launch + Semaphore(1) concurrency gate
-│   ├── screenshot.py  # Core capture logic + 133 device presets
-│   ├── routes.py      # All HTTP endpoints + auth dependency
-│   ├── models.py      # Pydantic request models + param validation
-│   ├── jobs.py        # In-memory async job store + webhook dispatch
-│   └── errors.py      # Uniform error envelope (400/401/403/404/429/500/503)
-├── Dockerfile         # Playwright/Chromium base image (includes the browser)
-├── render.yaml        # One-click Render deploy definition (free plan)
-├── requirements.txt   # Python deps (pinned)
-├── test_features.sh   # Reproducible full test suite
-├── TEST_REPORT.md     # Test results + per-feature code
-├── tutorials.md       # RapidAPI listing copy (paste-ready)
-└── README.md          # This file
-```
-
----
-
-## 3. How it works (architecture)
-
-```
-Request ──▶ [Rate-limit middleware] ──▶ [Auth: RapidAPI key | Bearer | job token]
-                                         │
-                                         ▼
-                              FastAPI router (/v1/...)
-                                         │
-                                         ▼
-                          Global Chromium (launched ONCE at startup)
-                                         │  acquire Semaphore(MAX_CONCURRENCY)
-                                         ▼
-                          New browser context (isolated) → page.goto → screenshot
-                                         │  release semaphore
-                                         ▼
-                          Response: binary image / JSON / PDF / job status
-```
-
-Key design decisions (why it survives the free tier):
-
-- **One browser, many contexts.** Chromium launches once (cold start ≈ 6–10 s).
-  Each request opens a *new context* (isolated cookies/cache) and closes it
-  after. This avoids the 2–5 s cost of launching a browser per request.
-- **Concurrency gate.** A `Semaphore(MAX_CONCURRENCY)` (default **1**) lets only
-  N screenshots run at once, preventing OOM on 512 MB.
-- **Resource blocking.** `media` and `font` requests are aborted mid-flight,
-  shrinking page weight and capture time by 30–50%.
-- **JPEG default.** `type=jpeg&quality=80` is ~10× smaller than PNG — ideal for
-  previews. PNG available when quality matters.
-- **In-memory job store.** Async jobs live in RAM with a 24 h TTL. No Redis
-  needed. (Jobs are short; the free tier mostly sleeps *between* requests, not
-  mid-job — and you're using a cron ping to keep it awake, so this is safe.)
-
-The only stateful thing is the async job store. Everything else is
-stateless per request.
-
----
-
-## 4. Endpoints at a glance
-
-| Method | Path | Auth | Purpose |
-|---|---|---|---|
-| GET | `/v1/screenshots/image` | yes | Binary screenshot (jpeg/png) |
-| GET | `/v1/screenshots/json` | yes | Base64 screenshot in JSON |
-| GET | `/v1/pdf` | yes | PDF of the page |
-| POST | `/v1/batch` | yes | Up to 10 URLs at once |
-| POST | `/v1/async/screenshots/image` | yes | Submit async job → 202 |
-| GET | `/v1/jobs/{job_id}` | job token (Bearer) | Poll job result |
-| GET | `/v1/devices` | yes | 133 emulation presets |
-| GET | `/healthz` | no | Health check (`{"status":"ok","browser":bool}`) |
-| GET | `/docs` | no | Interactive Swagger UI |
-
-**Screenshot parameters** (on `/image`, `/json`, and each `/batch` `options`):
-
-| Param | Type | Default | Notes |
-|---|---|---|---|
-| `url` | string | **required** | Must be `http://` or `https://` |
-| `width` / `height` | int | 1280 / 720 | Viewport size |
-| `type` | `jpeg`\|`png` | `jpeg` | Output format |
-| `quality` | int 1–100 | 80 | JPEG only |
-| `full_page` | bool | false | Capture entire scroll height |
-| `dark_mode` | bool | false | Emulate `prefers-color-scheme: dark` |
-| `emulate_device` | string | — | Name from `/v1/devices` (overrides w/h) |
-| `mobile` | bool | false | Mobile viewport + touch |
-| `scale` | float | 1 | Device scale factor (2 = Retina) |
-| `delay` | int ms | 0 | Wait after load before shooting |
-| `wait_until` | `load`\|`networkidle`\|`domcontentloaded` | `networkidle` | Nav wait |
-| `timeout` | int ms | 10000 | Nav timeout |
-
----
-
-## 5. Configuration / environment variables
-
-All settings come from env vars (see `app/config.py`). On Render these live in
-`render.yaml` or the dashboard.
-
-| Variable | Default | What it does |
-|---|---|---|
-| `PIXFORGE_API_KEY` | *(empty)* | **Admin/direct key.** Lets you call the service without RapidAPI. Auto-generated on Render. |
-| `PIXFORGE_RATE_LIMIT` | `10` | Requests/minute **per caller key** (RapidAPI key, admin key, or job token). |
-| `PIXFORGE_CONCURRENCY` | `1` | Max simultaneous screenshots. Raise only with more RAM. |
-| `PIXFORGE_WIDTH` / `PIXFORGE_HEIGHT` | `1280` / `720` | Default viewport when not specified. |
-| `PIXFORGE_TYPE` | `jpeg` | Default output format. |
-| `PIXFORGE_QUALITY` | `80` | Default JPEG quality. |
-| `PIXFORGE_TIMEOUT_MS` | `10000` | Default navigation timeout. |
-| `PIXFORGE_JOB_TTL` | `86400` | Async job lifetime in seconds (24 h). |
-| `PIXFORGE_NAME` | `Pixforge` | Product name (also drives the webhook header `X-Pixforge-Signature`). |
-
----
-
-## 6. Local development & testing
-
-Requirements: Python 3.11+, `uv`, and the Playwright Chromium browser.
+<p align="center">
+  <img src="docs/assets/example-viewport.jpg" alt="Screenshot of a GitHub repository page captured by Pixforge" width="820">
+</p>
 
 ```bash
+curl -H "Authorization: Bearer $PIXFORGE_API_KEY" \
+  "http://localhost:10000/v1/screenshots/image?url=https://github.com&full_page=true" -o shot.jpg
+```
+
+Pixforge is a small FastAPI service wrapped around a headless Chromium. Use it
+for link previews, Open Graph images, visual regression checks, archiving pages,
+or giving an AI agent a pair of eyes. It covers what the paid screenshot APIs do
+(full page, dark mode, device emulation, PDFs, batches, async jobs with signed
+webhooks) and you can run it on a free Render instance.
+
+## Features
+
+- **Screenshots** as JPEG or PNG, at any viewport size, of the viewport or the whole page
+- **PDFs** in any paper format, portrait or landscape
+- **Dark mode** through `prefers-color-scheme: dark`
+- **133 device presets** (iPhone, Pixel, iPad, Galaxy…) from Playwright's registry
+- **Retina output** with `scale=2`
+- **Batches** of up to 10 URLs in one request
+- **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256
+- **Rate limiting per key**, with `X-RateLimit-*` headers and `429 Retry-After`
+- **Uniform JSON errors**, with interactive Swagger docs at `/docs`
+- **Built for low memory**: one shared browser, an isolated context per request, fonts and media blocked
+
+## Examples
+
+Each image below came straight out of Pixforge, unedited.
+
+**Full page** (`full_page=true`): one request returns the whole scroll height.
+This one is 1280&times;15027&nbsp;px.
+
+<p align="center">
+  <a href="docs/assets/example-full-page.jpg">
+    <img src="docs/assets/example-full-page.jpg" alt="Full-page capture of a long GitHub README" width="260">
+  </a>
+  <br><sub>Click to open at full size.</sub>
+</p>
+
+**Light vs dark** (`dark_mode=true`): the same URL, the same viewport.
+
+<table>
+  <tr>
+    <td><img src="docs/assets/github-light.jpg" alt="Light mode capture"></td>
+    <td><img src="docs/assets/github-dark.jpg" alt="Dark mode capture"></td>
+  </tr>
+  <tr>
+    <td align="center"><code>/v1/screenshots/image?url=…</code></td>
+    <td align="center"><code>…&amp;dark_mode=true</code></td>
+  </tr>
+</table>
+
+**Device emulation** (`emulate_device=iPhone 15 Pro`): sets the viewport, pixel
+ratio, user agent and touch support in one go.
+
+<p align="center">
+  <img src="docs/assets/iphone-15-pro-dark.jpg" alt="iPhone 15 Pro emulated capture in dark mode" width="260">
+</p>
+
+## Quick start
+
+### With Docker
+
+```bash
+git clone https://github.com/karanmourya/urltoscreenshot.git
 cd urltoscreenshot
+docker build -t pixforge .
+docker run --rm -p 10000:10000 -e PIXFORGE_API_KEY=changeme pixforge
+```
 
-# 1. Create venv + install deps
-uv venv
+### Without Docker
+
+You need Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/).
+
+```bash
+uv venv --python 3.12
 uv pip install -r requirements.txt
-
-# 2. Install the browser (one-time)
 uv run playwright install chromium chromium-headless-shell
 
-# 3. Run (from the PROJECT ROOT, note the word "uvicorn")
-PIXFORGE_API_KEY=localkey uv run uvicorn app.main:app --host 127.0.0.1 --port 10000
-
-# 4. Wait for readiness
-curl -s http://127.0.0.1:10000/healthz
-# -> {"status":"ok","browser":true}
+PIXFORGE_API_KEY=changeme uv run uvicorn app.main:app --port 10000
 ```
 
-> ⚠️ **WSL/Git-Bash gotchas**
-> - Always run `uvicorn app.main:app` **with** the `uvicorn` word — `uv run
->   main:app` looks for a program named `main:app` and fails.
-> - Run from the **project root** (`urltoscreenshot/`), not from `app/`.
-> - A venv built on Windows won't work under WSL/Linux. If you switch shells,
->   rebuild it: `uv venv && uv pip install -r requirements.txt`.
-
-Test everything:
+The browser takes a few seconds to boot. Wait until the health check says it's
+ready:
 
 ```bash
-bash test_features.sh
-# PASS=N FAIL=M  (24/24 expected)
+curl http://localhost:10000/healthz
+# {"status":"ok","browser":true}
 ```
 
-Full results + per-call code: see `TEST_REPORT.md`.
+Then open <http://localhost:10000/docs> to try every endpoint in your browser.
 
----
+## Usage
 
-## 7. Host on Render (step-by-step)
-
-### Option A — One-click via `render.yaml` (recommended)
-
-1. Push this repo to GitHub.
-2. Go to **Render Dashboard → New → Blueprint**.
-3. Connect the GitHub repo. Render reads `render.yaml` and creates a **Docker
-   web service** on the **free plan** (`pixforge`).
-4. Click **Deploy**. Render builds the image (Chromium is pre-installed in the
-   base image, so no extra apt steps).
-5. Once live, your URL is `https://pixforge-<hash>.onrender.com`.
-
-`render.yaml` already sets: `plan: free`, `healthCheckPath: /healthz`, and the
-env vars (`PIXFORGE_API_KEY` auto-generated, `PIXFORGE_RATE_LIMIT=10`,
-`PIXFORGE_CONCURRENCY=1`, defaults for size/type/quality/timeout).
-
-### Option B — Manual
-
-1. **New → Web Service** → connect repo.
-2. **Runtime:** Docker. **Plan:** Free.
-3. **Health check path:** `/healthz`.
-4. **Start command** (set automatically by Dockerfile):
-   `uvicorn app.main:app --host 0.0.0.0 --port 10000`
-5. Add env vars from the table in §5 (at minimum let Render auto-generate
-   `PIXFORGE_API_KEY`).
-6. Deploy.
-
-Either way, the service listens on Render's `$PORT` (the Dockerfile/uvicorn uses
-`10000`, which Render maps). Your first request after a cold start takes ~10 s
-while Chromium boots — that's expected.
-
----
-
-## 8. Keep the free tier awake
-
-Render Free spins the service down after ~15 min of inactivity, and has a 750 hr
-/month cap. Two mitigations:
-
-1. **Cron ping (you're already doing this).** Use an external pinger
-   (UptimeRobot, Cron-job.org, or a GitHub Action scheduled workflow) to `GET
-   https://<your-app>.onrender.com/healthz` every ~10 minutes. This keeps the
-   browser warm and prevents job-store interruption.
-2. **Treat cold starts gracefully.** Responses during the first ~10 s after
-   wake may return `503` if a request lands before Chromium finishes booting.
-   RapidAPI consumers should retry with backoff.
-
-> 💡 If demand grows, switch to a paid instance (`render.yaml` → `plan:
-> starter`, ~$7/mo, 2 GB RAM, no sleep). Then raise `PIXFORGE_CONCURRENCY` to
-> 3–4.
-
----
-
-## 9. Use it WITHOUT RapidAPI (direct / external)
-
-Pixforge doesn't require RapidAPI. You can call it directly using your
-**admin key** (`PIXFORGE_API_KEY`). This is perfect for your own apps, cron
-jobs, or internal tools.
-
-Start the service (or use your Render URL) and send:
+Every `/v1` endpoint needs `Authorization: Bearer <PIXFORGE_API_KEY>`.
 
 ```bash
-B="https://pixforge-<hash>.onrender.com"   # or http://127.0.0.1:10000 locally
-K="Authorization: Bearer $PIXFORGE_API_KEY"
+B=http://localhost:10000
+K="Authorization: Bearer changeme"
 
-# Screenshot → file
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&width=1280" -o shot.jpg
+# Screenshot to a file
+curl -H "$K" "$B/v1/screenshots/image?url=https://example.com" -o shot.jpg
 
-# Base64 JSON
-curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&dark_mode=true"
+# Lossless PNG at 2x, the whole page
+curl -H "$K" "$B/v1/screenshots/image?url=https://example.com&type=png&scale=2&full_page=true" -o shot.png
+
+# Phone in dark mode
+curl -H "$K" "$B/v1/screenshots/image?url=https://example.com&emulate_device=Pixel%207&dark_mode=true" -o phone.jpg
 
 # PDF
-curl -s -H "$K" "$B/v1/pdf?url=https://example.com&format=A4" -o page.pdf
+curl -H "$K" "$B/v1/pdf?url=https://example.com&format=A4&landscape=true" -o page.pdf
 
-# Batch
-curl -s -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/batch" \
-  -d '{"requests":[{"url":"https://example.com"},{"url":"https://example.org"}]}'
+# Several URLs at once (returns base64 images)
+curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/batch" \
+  -d '{"requests":[{"url":"https://example.com"},{"url":"https://example.org","dark_mode":true}]}'
 ```
 
-**Python example (direct use):**
+<details>
+<summary><b>Python</b></summary>
 
 ```python
-import requests, base64, os
+import os, requests
 
-BASE = "https://pixforge-<hash>.onrender.com"
+BASE = "http://localhost:10000"
 HEADERS = {"Authorization": f"Bearer {os.environ['PIXFORGE_API_KEY']}"}
 
-# Binary
 r = requests.get(f"{BASE}/v1/screenshots/image",
-                 params={"url": "https://example.com", "type": "jpeg"},
-                 headers=HEADERS)
-with open("shot.jpg", "wb") as f:
-    f.write(r.content)
-
-# Base64 JSON
-data = requests.get(f"{BASE}/v1/screenshots/json",
-                    params={"url": "https://example.com"},
-                    headers=HEADERS).json()
-img_bytes = base64.b64decode(data["image"])
+                 params={"url": "https://example.com", "full_page": "true"},
+                 headers=HEADERS, timeout=60)
+r.raise_for_status()
+open("shot.jpg", "wb").write(r.content)
 ```
+</details>
 
-**Async from your own code** (poll with the returned `access_token`):
-
-```python
-import requests
-BASE = "https://pixforge-<hash>.onrender.com"
-H = {"Authorization": f"Bearer {os.environ['PIXFORGE_API_KEY']}"}
-
-job = requests.post(f"{BASE}/v1/async/screenshots/image",
-                    json={"url": "https://example.com", "options": {"full_page": True}},
-                    headers=H).json()
-token = job["access_token"]
-# poll
-while True:
-    res = requests.get(f"{BASE}/v1/jobs/{job['job_id']}",
-                       headers={"Authorization": f"Bearer {token}"}).json()
-    if res["status"] in ("completed", "failed"):
-        break
-    time.sleep(2)
-```
-
----
-
-## 10. List & sell on RapidAPI (step-by-step)
-
-RapidAPI sits **in front** of your Render service. It forwards each call with
-`X-RapidAPI-Key` and `X-RapidAPI-Host` headers, and handles billing/plans.
-
-1. **Deploy to Render first** (§7). Note your Render URL.
-2. **Create the API** at rapidapi.com → *Add API* → *Create an API*.
-   - **Name:** Pixforge
-   - **Category:** Visual Recognition / Data / Developer Tools
-   - **Base URL:** your Render URL (`https://pixforge-<hash>.onrender.com`)
-3. **Add endpoints** (mirror your routes). For each, set the method + path and a
-   sample. Use `tutorials.md` as the listing copy. Example endpoint:
-   - `GET /v1/screenshots/image` with query param `url` (required).
-   - Repeat for `/json`, `/pdf`, `/batch` (POST+body), `/async/...` (POST),
-     `/jobs/{job_id}` (GET), `/devices` (GET).
-4. **Define plans / pricing.** E.g.:
-   - *Basic*: 10 req/min, $0 or $X/mo.
-   - *Pro*: 100 req/min, $Y/mo.
-   (Your per-key rate limit in `PIXFORGE_RATE_LIMIT` is the hard ceiling; RapidAPI
-   plans are the commercial gate. Keep them aligned — e.g. set `PIXFORGE_RATE_LIMIT`
-   to your Pro value so no one exceeds it.)
-5. **Test from RapidAPI console** using your own subscribed key.
-6. **Publish** when ready.
-
-**How auth flows:** A consumer's call hits RapidAPI → RapidAPI adds
-`X-RapidAPI-Key: <consumer-key>` → your service validates *that header* (see
-`routes.require_auth`). Your `PIXFORGE_API_KEY` is **not** used by RapidAPI
-traffic; it's only for your direct/admin access (§9).
-
-**Consumer call shape (what your RapidAPI buyers use):**
-
-```bash
-curl -X GET "https://pixforge.p.rapidapi.com/v1/screenshots/image?url=https://example.com" \
-  -H "X-RapidAPI-Key: <consumer-key>" \
-  -H "X-RapidAPI-Host: pixforge.p.rapidapi.com"
-```
-
-> Note: `pixforge.p.rapidapi.com` is RapidAPI's assigned host — use whatever
-> they give you in the dashboard.
-
----
-
-## 11. Set a custom rate limit
-
-The limit is **per caller key** (each RapidAPI consumer key, your admin key, or
-each job token is bucketed separately) and is controlled by one env var:
-
-```bash
-PIXFORGE_RATE_LIMIT=100      # 100 requests/minute per key
-```
-
-- **Render:** add `PIXFORGE_RATE_LIMIT` to `render.yaml` envVars (or the
-  dashboard) and redeploy.
-- **Local:** `PIXFORGE_RATE_LIMIT=100 uv run uvicorn app.main:app ...`
-- **Per-plan:** set it to your highest plan's value (e.g. Pro = 100). RapidAPI
-  enforces lower tiers commercially; your service just won't exceed the env cap.
-
-**Behavior / headers:** every response includes
-`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`. On
-exceeding the limit you get `429` with `Retry-After`. The limit window is a
-rolling 60-second counter (not a fixed clock window), so it self-resets.
-
----
-
-## 12. Tuning concurrency & performance
-
-`PIXFORGE_CONCURRENCY` controls how many screenshots run in parallel.
-
-| RAM | Recommended concurrency | Notes |
-|---|---|---|
-| 512 MB (Render Free) | **1** | Safe. One page ≈ 30–60 MB + Chromium 150–250 MB. |
-| 2 GB (Render Starter) | 3–4 | Comfortable headroom. |
-| 4 GB+ | 5–8 | High throughput. |
-
-Higher concurrency = more throughput but more RAM risk. If you see `503`s or
-crashes under load, lower it. The semaphore guarantees we never exceed it.
-
-Other levers:
-- `PIXFORGE_QUALITY` (lower = smaller/faster JPEG).
-- `PIXFORGE_TIMEOUT_MS` (lower = fails fast on slow sites).
-- `emulate_device` / `mobile` keep default viewport sizing predictable.
-
----
-
-## 13. Webhooks (async jobs)
-
-For long or `full_page` captures, use async + webhooks (avoids polling/timeouts).
-
-Submit with a webhook:
-
-```bash
-curl -X POST "$B/v1/async/screenshots/image" \
-  -H "$K" -H "Content-Type: application/json" \
-  -d '{
-    "url": "https://example.com",
-    "options": { "full_page": true },
-    "webhook_url": "https://myapp.com/webhook",
-    "webhook_secret": "my-secret"
-  }'
-```
-
-When the job finishes, Pixforge POSTs the full job result (same as the poll
-response) to `webhook_url`, with an HMAC-SHA256 signature in the
-`X-Pixforge-Signature` header. **Verify it:**
+<details>
+<summary><b>JavaScript (Node 18+)</b></summary>
 
 ```js
-import crypto from "crypto";
-function verify(rawBody, signature, secret) {
+import { writeFile } from "node:fs/promises";
+
+const url = new URL("http://localhost:10000/v1/screenshots/image");
+url.searchParams.set("url", "https://example.com");
+url.searchParams.set("dark_mode", "true");
+
+const res = await fetch(url, {
+  headers: { Authorization: `Bearer ${process.env.PIXFORGE_API_KEY}` },
+});
+if (!res.ok) throw new Error(await res.text());
+await writeFile("shot.jpg", Buffer.from(await res.arrayBuffer()));
+```
+</details>
+
+### Async jobs and webhooks
+
+Long pages can take a while. Submit a job and get a `202` back straight away:
+
+```bash
+curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/async/screenshots/image" \
+  -d '{
+        "url": "https://example.com",
+        "options": { "full_page": true },
+        "webhook_url": "https://your-app.com/hooks/pixforge",
+        "webhook_secret": "s3cret"
+      }'
+# {"job_id":"…","access_token":"…","status":"pending","status_url":"/v1/jobs/…"}
+```
+
+You can poll `GET /v1/jobs/{job_id}` with `Authorization: Bearer <access_token>`.
+Or you can wait: when the job finishes, Pixforge POSTs the result to
+`webhook_url` and signs it in the `X-Pixforge-Signature` header. Check the
+signature before you trust the body:
+
+```js
+import crypto from "node:crypto";
+
+function isValid(rawBody, signature, secret) {
   const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
 }
 ```
 
-(Virtual device name appears in the header as `X-Pixforge-Signature`; if you
-change `PIXFORGE_NAME`, the header prefix changes too.)
+Jobs live in memory and expire after 24 hours.
 
----
+## API reference
 
-## 14. Error handling
+| Method | Path | Returns |
+|---|---|---|
+| `GET` | `/v1/screenshots/image` | Image bytes (`image/jpeg` or `image/png`) |
+| `GET` | `/v1/screenshots/json` | `{ image (base64), url, media_type, options }` |
+| `GET` | `/v1/pdf` | `application/pdf` |
+| `POST` | `/v1/batch` | `{ total, successful, failed, results[] }` |
+| `POST` | `/v1/async/screenshots/image` | `202` with `job_id` and `access_token` |
+| `GET` | `/v1/jobs/{job_id}` | Job status and result |
+| `GET` | `/v1/devices` | Names you can pass to `emulate_device` |
+| `GET` | `/healthz` | `{ status, browser }`, no auth needed |
+| `GET` | `/docs` | Swagger UI, no auth needed |
 
-All errors return a uniform envelope:
+### Screenshot options
+
+These work on `/image` and `/json`, on each item of a `/batch`, and inside
+`options` of an async job.
+
+| Param | Default | Description |
+|---|---|---|
+| `url` | required | `http://` or `https://` only |
+| `width`, `height` | `1280`, `720` | Viewport size in CSS pixels |
+| `type` | `jpeg` | `jpeg` or `png` |
+| `quality` | `80` | 1–100, JPEG only |
+| `full_page` | `false` | Capture the whole scroll height |
+| `dark_mode` | `false` | Emulate `prefers-color-scheme: dark` |
+| `emulate_device` | – | A name from `/v1/devices`; overrides `width`/`height` |
+| `mobile` | `false` | Mobile viewport with touch |
+| `scale` | `1` | Device pixel ratio (`2` gives Retina output) |
+| `delay` | `0` | Milliseconds to wait after load, for animations |
+| `wait_until` | `networkidle` | `load`, `domcontentloaded` or `networkidle` |
+| `timeout` | `10000` | Navigation timeout in milliseconds |
+
+`/v1/pdf` takes `url`, `format` (default `A4`), `landscape`, `width`, `height`,
+`dark_mode`, `emulate_device`, `wait_until` and `timeout`.
+
+### Errors
+
+Every error has the same shape:
 
 ```json
-{ "error": true, "code": 400, "message": "Invalid request parameters.", "details": { ... } }
+{ "error": true, "code": 400, "message": "Invalid request parameters.", "details": { } }
 ```
 
-| Status | Meaning | Action |
+| Code | When |
+|---|---|
+| `400` | Bad parameter: wrong URL scheme, unknown device, quality out of range… |
+| `401` | Missing or wrong key |
+| `403` | Wrong `access_token` for that job |
+| `404` | Job not found or expired |
+| `429` | Rate limit hit. Wait for `Retry-After` seconds. |
+| `500` | Capture failed (a timeout or a page that crashes Chromium) |
+| `503` | The browser is still booting. Retry in a few seconds. |
+
+## Configuration
+
+Everything is set through environment variables (see [`app/config.py`](app/config.py)).
+
+| Variable | Default | Description |
 |---|---|---|
-| `400` | Bad params (bad URL, unknown device, quality>100…) | Fix input; see `details`. |
-| `401` | Missing/invalid auth | Send `X-RapidAPI-Key` or `Authorization: Bearer`. |
-| `403` | Invalid job `access_token` (on poll) | Use the token from job creation. |
-| `404` | Job not found/expired | Jobs expire after 24 h (`PIXFORGE_JOB_TTL`). |
-| `429` | Rate limit | Back off; read `X-RateLimit-*` / `Retry-After`. |
-| `500` | Internal error | Retry with exponential backoff. |
-| `503` | Browser not ready (cold start) | Retry after `Retry-After`. |
+| `PIXFORGE_API_KEY` | – | Bearer key for every `/v1` route. **Set this.** |
+| `PIXFORGE_RATE_LIMIT` | `10` | Requests per minute, per key |
+| `PIXFORGE_CONCURRENCY` | `1` | How many captures run at once |
+| `PIXFORGE_WIDTH` / `PIXFORGE_HEIGHT` | `1280` / `720` | Default viewport |
+| `PIXFORGE_TYPE` | `jpeg` | Default image format |
+| `PIXFORGE_QUALITY` | `80` | Default JPEG quality |
+| `PIXFORGE_TIMEOUT_MS` | `10000` | Default navigation timeout |
+| `PIXFORGE_JOB_TTL` | `86400` | How long async jobs are kept, in seconds |
+| `PIXFORGE_RAPIDAPI_PROXY_SECRET` | – | Only accept traffic from RapidAPI ([details](docs/deployment.md#selling-it-on-rapidapi)) |
+| `PIXFORGE_DEBUG` | `false` | Include the real exception in `500` responses. Development only. |
+| `PIXFORGE_NAME` | `Pixforge` | Product name. Also sets the webhook header (`X-<name>-Signature`). |
 
-This matches the RapidAPI consumer expectations documented in `tutorials.md`.
+**How much concurrency?** Chromium uses about 200&nbsp;MB, and each open page
+adds 30–60&nbsp;MB. Use `1` on 512&nbsp;MB, `3`–`4` on 2&nbsp;GB, and `5`–`8`
+on 4&nbsp;GB or more. If the process gets OOM-killed, lower it.
 
----
+## How it works
 
-## 15. Best practices
+```
+request ─▶ rate limiter ─▶ auth ─▶ FastAPI route
+                                        │
+                                        ▼
+                   shared Chromium (launched once at startup)
+                                        │  wait for a free slot (semaphore)
+                                        ▼
+               new isolated context ─▶ goto ─▶ screenshot / pdf ─▶ close context
+```
 
-**For you (operator):**
-- Keep the cron ping to `/healthz` running so the free tier stays warm.
-- Align `PIXFORGE_RATE_LIMIT` with your top RapidAPI plan.
-- Cache screenshots of the same URL on your side (or tell consumers to) to save
-  quota and money.
-- Monitor Render logs; if you hit OOM, lower `PIXFORGE_CONCURRENCY`.
+- **One browser, many contexts.** Launching Chromium for every request costs
+  2–5&nbsp;s. Pixforge launches it once and gives each request a fresh context,
+  so no cookies or cache leak between requests.
+- **A semaphore caps the work.** Only `PIXFORGE_CONCURRENCY` captures run at a
+  time, so a burst of traffic waits in line instead of running out of memory.
+- **Fonts and media are blocked.** It drops `<video>`, audio and webfont requests,
+  so pages load noticeably faster. The trade-off: text renders in system fonts.
+  Remove `font` from `BLOCKED_RESOURCE_TYPES` in `config.py` if you need exact
+  typography.
+- **No database.** Async jobs live in a dict that a background sweep cleans up.
+  The trade-off: jobs are lost on restart.
 
-**For API consumers (put this in your listing):**
-- Prefer **async** for `full_page` or very long pages.
-- Default to **JPEG q80** for previews (≈10× smaller than PNG).
-- Validate URLs before sending (only `http(s)` accepted).
-- Respect rate limits — read `X-RateLimit-*` and back off on `429`.
-- Use **webhooks** in production instead of polling.
+```
+app/
+├── main.py        app factory, rate-limit middleware, startup/shutdown
+├── routes.py      every endpoint plus auth
+├── screenshot.py  capture logic and device presets
+├── browser.py     shared Chromium and the concurrency semaphore
+├── jobs.py        in-memory job store and webhook delivery
+├── models.py      request validation
+├── errors.py      the error envelope
+└── config.py      environment settings
+```
 
-**Security:**
-- Never expose `PIXFORGE_API_KEY` publicly; it's your admin key.
-- Always verify webhook `X-Pixforge-Signature` with your `webhook_secret`.
-- The service accepts only valid `http(s)` URLs (validated server-side).
+## Deploying
 
----
+The repo includes a [`render.yaml`](render.yaml) blueprint for the Render free
+tier, and the Dockerfile runs on any container host (Fly.io, Railway, Cloud Run,
+a VPS). See **[docs/deployment.md](docs/deployment.md)** for:
 
-## 16. Going beyond (Phase 2 ideas)
+- deploying to Render in one click and keeping a free instance awake
+- putting it behind RapidAPI to sell access
+- picking rate limits that match your plans
 
-The `/v1/` router is structured so you can add a "website intelligence toolkit"
-without rewrites:
-- `/metadata` — Open Graph tags, title, favicon
-- `/markdown` — webpage → Markdown
-- `/links` — extract all links
-- `/readability` — clean article extraction
-- `/colors` — dominant color palette
+## Testing
 
-These would use `BeautifulSoup`/`readability-lxml`/`markdownify` on the already-
-fetched page, reusing the same browser context pattern. Good differentiator vs.
-single-purpose screenshot APIs.
-
----
-
-## Quick command reference
+Start a local instance, then run the feature suite against it:
 
 ```bash
-# Local run
-PIXFORGE_API_KEY=localkey uv run uvicorn app.main:app --host 127.0.0.1 --port 10000
-
-# Test
-bash test_features.sh
-
-# Env examples
-PIXFORGE_RATE_LIMIT=100 PIXFORGE_CONCURRENCY=1 PIXFORGE_TYPE=jpeg PIXFORGE_QUALITY=80
-
-# Health
-curl https://<your-app>.onrender.com/healthz
+bash test_features.sh       # 24 checks: formats, devices, batch, async, webhooks, errors, rate limit
 ```
 
-**Files you'll touch most:** `app/config.py` (settings), `render.yaml`
-(deploy), `app/routes.py` (endpoints), `app/screenshot.py` (capture logic).
+[`TEST_REPORT.md`](TEST_REPORT.md) has the results of the last run.
+
+## Roadmap
+
+- [ ] `/v1/metadata`: title, Open Graph tags, favicon
+- [ ] `/v1/markdown`: the page as clean Markdown
+- [ ] `/v1/links`: every link on the page
+- [ ] Element screenshots via a CSS selector
+- [ ] Hide cookie banners and ads before capture
+- [ ] Optional Redis job store, so jobs survive restarts
+
+Ideas and PRs are welcome. Open an issue first if it's something big.
+
+## Contributing
+
+1. Fork the repo and create a branch.
+2. Make your change and run `bash test_features.sh` against a local instance.
+3. Open a pull request that says what changed and why.
+
+Bug reports are most useful with the exact request (URL and parameters) and the
+response you got.
