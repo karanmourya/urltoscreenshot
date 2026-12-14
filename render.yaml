@@ -1,23 +1,29 @@
+# One-click deploy: Render -> New -> Blueprint, pick this repo.
 services:
   - type: web
-    name: pixforge
+    name: urltoscreenshot
     runtime: docker
     plan: free
     healthCheckPath: /healthz
     envVars:
-      - key: PIXFORGE_API_KEY
+      # Render generates a random key on first deploy. Find it under
+      # Environment. Add more keys comma-separated: key1,key2
+      - key: API_KEYS
         generateValue: true
-      - key: PIXFORGE_RATE_LIMIT
+      - key: RATE_LIMIT
         value: "100"
-      - key: PIXFORGE_CONCURRENCY
+      - key: CONCURRENCY
         value: "1"
-      - key: PIXFORGE_WIDTH
+      - key: DEFAULT_WIDTH
         value: "1280"
-      - key: PIXFORGE_HEIGHT
+      - key: DEFAULT_HEIGHT
         value: "720"
-      - key: PIXFORGE_TYPE
+      - key: DEFAULT_TYPE
         value: "jpeg"
-      - key: PIXFORGE_QUALITY
+      - key: DEFAULT_QUALITY
         value: "80"
-      - key: PIXFORGE_TIMEOUT_MS
+      - key: DEFAULT_TIMEOUT_MS
         value: "10000"
+      # Optional: persist async jobs across restarts.
+      # - key: REDIS_URL
+      #   sync: false

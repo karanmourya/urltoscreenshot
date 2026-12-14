@@ -6,7 +6,7 @@ from playwright.async_api import async_playwright, Browser, Playwright
 
 from app import config
 
-logger = logging.getLogger("pixforge.browser")
+logger = logging.getLogger("urltoscreenshot.browser")
 
 _browser: Browser | None = None
 _playwright: Playwright | None = None

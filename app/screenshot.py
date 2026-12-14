@@ -10,7 +10,7 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from app import browser as browser_mod, cleanup, config
 
-logger = logging.getLogger("pixforge.screenshot")
+logger = logging.getLogger("urltoscreenshot.screenshot")
 
 _DEVICE_CACHE: dict = {}
 

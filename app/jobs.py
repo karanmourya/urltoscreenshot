@@ -1,6 +1,6 @@
 """Async job store + webhook dispatch.
 
-Jobs live in memory by default. Set PIXFORGE_REDIS_URL to keep them in Redis
+Jobs live in memory by default. Set REDIS_URL to keep them in Redis
 instead, so they survive restarts and can be polled from any instance behind
 a load balancer. Redis expires keys on its own (same TTL), so no sweep needed.
 """
@@ -16,7 +16,7 @@ import httpx
 
 from app import config
 
-logger = logging.getLogger("pixforge.jobs")
+logger = logging.getLogger("urltoscreenshot.jobs")
 
 JOB_TTL = config.JOB_TTL_SECONDS  # seconds
 
@@ -84,7 +84,7 @@ class RedisStore:
         import redis.asyncio as redis  # optional dependency path
 
         self._r = redis.from_url(url, decode_responses=True)
-        self._prefix = f"{config.PRODUCT_NAME.lower()}:"
+        self._prefix = config.REDIS_PREFIX
 
     async def ping(self) -> None:
         await self._r.ping()
@@ -125,7 +125,7 @@ async def init_store() -> None:
     """Pick the job store at startup. Falls back to memory if Redis is down."""
     global _store
     if not config.REDIS_URL:
-        logger.info("Job store: memory (set PIXFORGE_REDIS_URL to persist jobs).")
+        logger.info("Job store: memory (set REDIS_URL to persist jobs).")
         return
     try:
         store = RedisStore(config.REDIS_URL)

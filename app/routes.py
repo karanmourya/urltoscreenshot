@@ -1,4 +1,4 @@
-"""All HTTP routes for the Pixforge API."""
+"""All HTTP routes."""
 import asyncio
 import base64
 import hmac
@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from app import auth, browser as browser_mod, config, errors, extract, jobs, screenshot
 from app.models import AsyncRequest, BatchRequest, ScreenshotOptions
 
-logger = logging.getLogger("pixforge.routes")
+logger = logging.getLogger("urltoscreenshot.routes")
 
 router = APIRouter()
 
@@ -319,7 +319,7 @@ async def healthz():
 @router.get("/")
 async def root():
     return JSONResponse({
-        "product": config.PRODUCT_NAME,
+        "name": "urltoscreenshot",
         "docs": "/docs",
         "endpoints": [
             "GET /v1/screenshots/image",

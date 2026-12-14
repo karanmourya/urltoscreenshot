@@ -11,14 +11,15 @@ from app import browser, config, errors, jobs, routes, screenshot
 from app.auth import AuthError
 
 logging.basicConfig(level=logging.INFO)
-logger = logging.getLogger("pixforge")
+logger = logging.getLogger("urltoscreenshot")
 
 
 def create_app() -> FastAPI:
     app = FastAPI(
-        title=f"{config.PRODUCT_NAME} API",
-        version="1.0.0",
-        description="URL-to-screenshot API — sync, batch, async, PDF, device presets.",
+        title="urltoscreenshot",
+        version="2.0.0",
+        description="Screenshots, PDFs, metadata, links and Markdown from any URL. "
+                    "Send your API key as Authorization: Bearer <key> or X-API-Key: <key>.",
     )
     app.add_middleware(
         CORSMiddleware,
@@ -49,7 +50,7 @@ def create_app() -> FastAPI:
         if used >= config.RATE_LIMIT_PER_MINUTE:
             reset = max(0, int(start + _RL_WINDOW - now))
             body = errors.error_response(
-                429, "Rate limit exceeded. Slow down or upgrade your plan.")
+                429, "Rate limit exceeded. Slow down and retry after Retry-After seconds.")
             body.headers["Retry-After"] = str(reset)
             body.headers["X-RateLimit-Limit"] = str(config.RATE_LIMIT_PER_MINUTE)
             body.headers["X-RateLimit-Remaining"] = "0"
@@ -84,6 +85,8 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def _startup():
+        for rename in config.LEGACY_IN_USE:
+            logger.warning("Deprecated env var %s: rename it, the old name will go away.", rename)
         if not config.API_KEYS:
             logger.error("No API keys configured: every /v1 request will get 401. "
                          "Set API_KEYS (comma-separated).")
