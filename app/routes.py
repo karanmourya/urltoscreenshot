@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from fastapi import HTTPException
 
-from app import browser as browser_mod, config, errors, jobs, screenshot
+from app import browser as browser_mod, config, errors, extract, jobs, screenshot
 from app.models import AsyncRequest, BatchRequest, ScreenshotOptions
 
 logger = logging.getLogger("pixforge.routes")
@@ -265,6 +265,45 @@ async def job_status(job_id: str, request: Request,
     return JSONResponse(jobs.public_view(job))
 
 
+# --- Page data extraction (metadata, links, markdown) -----------------------
+
+def _extract_opts(url: str, wait_until: str, timeout: int, delay: int,
+                  block_ads: bool) -> dict:
+    # Reuse ScreenshotOptions for the shared url / wait_until validation.
+    return ScreenshotOptions(url=url, wait_until=wait_until, timeout=timeout,
+                             delay=delay, block_ads=block_ads).to_opts()
+
+
+async def _run_extract(fn, opts: dict, **kwargs):
+    if not browser_mod.is_ready():
+        return errors.unavailable()
+    try:
+        async with browser_mod.get_semaphore():
+            data = await fn(browser_mod.get_browser(), opts, **kwargs)
+    except ValueError as e:
+        return errors.bad_request(str(e), {"param": "options", "reason": str(e)})
+    except Exception as e:
+        logger.exception("extraction failed")
+        detail = {"error": str(e)} if config.DEBUG else None
+        return errors.server_error(details=detail)
+    return JSONResponse(data)
+
+
+@router.get("/v1/metadata")
+async def metadata_route(
+    request: Request,
+    url: str = Query(...),
+    wait_until: str = "networkidle",
+    timeout: int = config.DEFAULT_TIMEOUT_MS,
+    delay: int = 0,
+    block_ads: bool = False,
+    _auth: str = Depends(require_auth),
+):
+    """Title, description, canonical URL, Open Graph / Twitter tags, favicon."""
+    opts = _extract_opts(url, wait_until, timeout, delay, block_ads)
+    return await _run_extract(extract.get_metadata, opts)
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -290,5 +329,6 @@ async def root():
             "POST /v1/async/screenshots/image",
             "GET /v1/jobs/{job_id}",
             "GET /v1/devices",
+            "GET /v1/metadata",
         ],
     })
