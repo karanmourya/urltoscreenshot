@@ -6,3 +6,4 @@ pydantic==2.10.4
 python-multipart==0.0.20
 markdownify==1.2.4
 beautifulsoup4==4.15.0
+redis==8.2.0

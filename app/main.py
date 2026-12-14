@@ -81,6 +81,7 @@ def create_app() -> FastAPI:
 
     @app.on_event("startup")
     async def _startup():
+        await jobs.init_store()
         asyncio.create_task(_background_sweep())
         await screenshot.load_devices()
         try:
@@ -91,6 +92,7 @@ def create_app() -> FastAPI:
     @app.on_event("shutdown")
     async def _shutdown():
         await browser.stop_browser()
+        await jobs.close_store()
 
     app.include_router(routes.router)
     return app

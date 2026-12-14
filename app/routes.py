@@ -47,7 +47,7 @@ async def require_auth(request: Request):
             return config.ADMIN_API_KEY
         # Only accept a Bearer token the service itself issued (anonymous job token);
         # any other Bearer value is rejected so the endpoint is not open to anyone.
-        if token and jobs.get_job_by_token(token):
+        if token and await jobs.get_job_by_token(token):
             request.state.job_token = token
             return f"job:{token}"
         raise AuthError()
@@ -214,7 +214,7 @@ async def async_image(req: AsyncRequest, request: Request,
                       _auth: str = Depends(require_auth)):
     if not browser_mod.is_ready():
         return errors.unavailable()
-    job = jobs.create_job(req.url, req.webhook_url, req.webhook_secret)
+    job = await jobs.create_job(req.url, req.webhook_url, req.webhook_secret)
     opts = ScreenshotOptions(url=req.url, **(req.options or {})).to_opts()
     asyncio.create_task(_run_job(job.job_id, opts))
     return JSONResponse({
@@ -227,10 +227,11 @@ async def async_image(req: AsyncRequest, request: Request,
 
 
 async def _run_job(job_id: str, opts: dict) -> None:
-    job = jobs.get_job(job_id)
+    job = await jobs.get_job(job_id)
     if job is None:
         return
     job.status = "processing"
+    await jobs.save_job(job)
     try:
         result = await screenshot.capture_to_result(opts)
         job.result = result
@@ -239,6 +240,7 @@ async def _run_job(job_id: str, opts: dict) -> None:
         job.error = str(e)
         job.status = "failed"
     job.finished_at = jobs._now()
+    await jobs.save_job(job)
     await jobs.fire_webhook(job)
 
 
@@ -250,7 +252,7 @@ def _iso(ts: float) -> str:
 @router.get("/v1/jobs/{job_id}")
 async def job_status(job_id: str, request: Request,
                      authorization: Optional[str] = Header(None)):
-    job = jobs.get_job(job_id)
+    job = await jobs.get_job(job_id)
     if job is None:
         return errors.not_found("Job not found or expired (jobs expire after 24h).")
     # The job id travels in URLs and logs, so it is not a secret: always require
@@ -355,7 +357,8 @@ async def devices_route(request: Request, _auth: str = Depends(require_auth)):
 # Health checks — no auth.
 @router.get("/healthz")
 async def healthz():
-    return JSONResponse({"status": "ok", "browser": browser_mod.is_ready()})
+    return JSONResponse({"status": "ok", "browser": browser_mod.is_ready(),
+                         "job_store": jobs.store_name()})
 
 
 @router.get("/")
