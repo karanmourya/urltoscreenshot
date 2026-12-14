@@ -56,9 +56,12 @@ you can run it on a free Render instance.
 
 ## Examples
 
-Every image here came straight out of Pixforge, unedited.
+Every image here came straight out of Pixforge, unedited. Click one to open it
+full size.
 
-**Desktop** at `width=1440&height=900`:
+### Desktop
+
+`width=1440&height=900`
 
 <table>
   <tr>
@@ -71,8 +74,10 @@ Every image here came straight out of Pixforge, unedited.
   </tr>
 </table>
 
-**Phone** with `emulate_device=iPhone 15 Pro`. One parameter sets the viewport,
-pixel ratio, user agent and touch support:
+### Phone
+
+`emulate_device=iPhone 15 Pro`: one parameter sets the viewport, pixel ratio,
+user agent and touch support.
 
 <p align="center">
   <img src="docs/assets/apple-phone.jpg" alt="apple.com emulated on an iPhone 15 Pro" width="250">
@@ -80,40 +85,64 @@ pixel ratio, user agent and touch support:
   <img src="docs/assets/linear-phone.jpg" alt="linear.app emulated on an iPhone 15 Pro" width="250">
 </p>
 
-**Cookie banner removed** with `hide_banners=true`:
+### Before / after
+
+**Cookie banner.** `hide_banners=true` blocks consent-manager scripts and hides
+any banner that still shows up, including self-hosted ones like Stripe's.
 
 <table>
   <tr>
-    <td><img src="docs/assets/stripe-banner.jpg" alt="stripe.com with its cookie banner"></td>
-    <td><img src="docs/assets/stripe-clean.jpg" alt="stripe.com with the cookie banner hidden"></td>
+    <th>Default</th>
+    <th><code>hide_banners=true</code></th>
   </tr>
   <tr>
-    <td align="center"><sub>default (banner, bottom right)</sub></td>
-    <td align="center"><sub><code>hide_banners=true</code></sub></td>
+    <td><img src="docs/assets/stripe-banner.jpg" alt="stripe.com with its cookie banner in the bottom right"></td>
+    <td><img src="docs/assets/stripe-clean.jpg" alt="stripe.com with the cookie banner removed"></td>
   </tr>
 </table>
 
-**One element** with `selector=h1`. The capture is cropped to that element:
+**Ads.** `block_ads=true` stops ad and tracker networks before they load. On
+this news homepage it removes a full-screen takeover ad and the side skins. It
+also makes captures faster: without it, the same page never went network-idle
+and timed out at 30&nbsp;s. With it, the page loaded in under 4&nbsp;s.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>block_ads=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/news-ads-on.jpg" alt="News homepage covered by a full-screen ad and side ad skins"></td>
+    <td><img src="docs/assets/news-ads-off.jpg" alt="The same homepage with ads blocked"></td>
+  </tr>
+</table>
+
+**Light / dark.** `dark_mode=true` emulates `prefers-color-scheme: dark`, so
+sites with a dark theme render it.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>dark_mode=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/github-light.jpg" alt="GitHub repository page in light mode"></td>
+    <td><img src="docs/assets/github-dark.jpg" alt="GitHub repository page in dark mode"></td>
+  </tr>
+</table>
+
+### One element
+
+`selector=h1` crops the capture to the first visible match:
 
 <p align="center">
   <img src="docs/assets/linear-h1.png" alt="Only the h1 headline of linear.app" width="640">
 </p>
 
-**Light vs dark** with `dark_mode=true`. Same URL, same viewport:
+### Full page
 
-<table>
-  <tr>
-    <td><img src="docs/assets/github-light.jpg" alt="Light mode capture"></td>
-    <td><img src="docs/assets/github-dark.jpg" alt="Dark mode capture"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>default</sub></td>
-    <td align="center"><sub><code>dark_mode=true</code></sub></td>
-  </tr>
-</table>
-
-**Full page** with `full_page=true`. One request returns the whole scroll height.
-This one is a long GitHub README at 1280&times;15027&nbsp;px:
+`full_page=true` returns the whole scroll height in one request. This one is a
+long GitHub README at 1280&times;15027&nbsp;px:
 
 <p align="center">
   <a href="docs/assets/example-full-page.jpg">
