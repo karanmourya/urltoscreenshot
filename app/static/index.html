@@ -62,6 +62,12 @@
   pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line);
         border-radius: 8px; padding: 14px; max-height: 560px; overflow: auto; font: 13px/1.55 var(--mono); }
   iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .monitor { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  .monitor h3 { margin: 0 0 4px; font-size: 15px; word-break: break-all; }
+  .monitor p { margin: 2px 0; font-size: 13px; color: var(--muted); }
+  .monitor .actions { margin: 8px 0 0; }
+  .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); margin-left: 6px; }
+  .note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
   .empty { color: var(--muted); text-align: center; padding: 40px 0; }
   footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px; }
   @media (max-width: 640px) { main { padding: 16px; } .tabs button { padding: 6px 12px; font-size: 14px; }
@@ -88,6 +94,7 @@
     <button role="tab" data-tab="read" aria-selected="false">Read as Markdown</button>
     <button role="tab" data-tab="diff" aria-selected="false">Compare</button>
     <button role="tab" data-tab="pdf" aria-selected="false">PDF</button>
+    <button role="tab" data-tab="monitor" aria-selected="false">Monitor</button>
   </div>
 
   <form id="form" class="card" novalidate>
@@ -97,14 +104,17 @@
       <button id="go" class="primary" type="submit">Capture</button>
     </div>
     <div class="options">
-      <label data-for="shot diff"><input id="full_page" type="checkbox"> Full page</label>
+      <label data-for="monitor">Check every <select id="interval"><option value="5">5 min</option><option value="15">15 min</option><option value="60" selected>hour</option><option value="360">6 hours</option><option value="1440">day</option></select></label>
+      <label data-for="monitor">Webhook <input id="webhook" type="text" placeholder="https://… (optional)" style="width:240px"></label>
+      <label data-for="monitor">Ignore under % <input id="threshold" type="number" min="0" max="100" step="0.1" value="0" style="width:70px"></label>
+      <label data-for="shot diff monitor"><input id="full_page" type="checkbox"> Full page</label>
       <label data-for="shot"><input id="dark_mode" type="checkbox"> Dark mode</label>
-      <label data-for="shot diff pdf"><input id="hide_banners" type="checkbox" checked> Hide cookie banners</label>
-      <label data-for="shot diff pdf read"><input id="block_ads" type="checkbox" checked> Block ads</label>
+      <label data-for="shot diff pdf monitor"><input id="hide_banners" type="checkbox" checked> Hide cookie banners</label>
+      <label data-for="shot diff pdf read monitor"><input id="block_ads" type="checkbox" checked> Block ads</label>
       <label data-for="read"><input id="main_only" type="checkbox" checked> Main content only</label>
-      <label data-for="shot diff">Width <input id="width" type="number" min="200" max="3840" value="1280"></label>
+      <label data-for="shot diff monitor">Width <input id="width" type="number" min="200" max="3840" value="1280"></label>
       <label data-for="shot diff">Height <input id="height" type="number" min="200" max="2160" value="800"></label>
-      <label data-for="shot diff">Device <input id="device" type="text" list="devices" placeholder="none" style="width:170px"></label>
+      <label data-for="shot diff monitor">Device <input id="device" type="text" list="devices" placeholder="none" style="width:170px"></label>
       <label data-for="shot">Format <select id="type"><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
       <label data-for="shot diff">Delay ms <input id="delay" type="number" min="0" max="15000" step="500" value="0"></label>
       <label data-for="pdf">Paper <select id="format"><option>A4</option><option>Letter</option><option>Legal</option><option>A3</option></select></label>
@@ -137,7 +147,7 @@
     $("toggle-key").textContent = show ? "Hide" : "Show";
   };
 
-  const labels = { shot: "Capture", read: "Read", diff: "Compare", pdf: "Make PDF" };
+  const labels = { shot: "Capture", read: "Read", diff: "Compare", pdf: "Make PDF", monitor: "Start watching" };
   function setTab(name) {
     tab = name;
     document.querySelectorAll("[role=tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
@@ -146,6 +156,7 @@
     $("url2").classList.toggle("hidden", name !== "diff");
     $("url").placeholder = name === "diff" ? "Before: URL, or a capture ID / share link" : "https://example.com";
     $("go").textContent = labels[name];
+    if (name === "monitor" && keyInput.value.trim()) showMonitors();
   }
   document.querySelectorAll("[role=tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
   setTab("shot");
@@ -234,6 +245,70 @@
     return p;
   }
 
+  // --- Monitoring ---------------------------------------------------------
+  const ago = (iso) => {
+    if (!iso) return "never";
+    const s = Math.round((Date.now() - Date.parse(iso)) / 1000);
+    if (s < -5) return "in " + human(-s);
+    return s < 5 ? "just now" : human(s) + " ago";
+  };
+  const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  const human = (s) => s < 60 ? s + "s" : s < 3600 ? Math.round(s / 60) + " min" : s < 86400 ? Math.round(s / 3600) + " h" : Math.round(s / 86400) + " d";
+
+  function monitorCard(m) {
+    const last = m.last_result || {};
+    const color = m.status === "failing" ? "var(--danger)" : m.status === "ok" ? "var(--ok)" : "var(--muted)";
+    const check = el("button", { type: "button", textContent: "Check now" });
+    check.onclick = async () => {
+      check.disabled = true; check.textContent = "Checking…";
+      const r = await fetch(`/v1/monitors/${m.monitor_id}/check`, { method: "POST", headers: headers() });
+      if (!r.ok) { const d = await r.json().catch(() => ({})); $("status").className = "error"; $("status").textContent = d.message || "Check failed."; }
+      showMonitors();
+    };
+    const stop = el("button", { type: "button", textContent: "Stop watching" });
+    stop.onclick = async () => {
+      if (!confirm("Stop watching " + m.url + "?")) return;
+      await fetch(`/v1/monitors/${m.monitor_id}`, { method: "DELETE", headers: headers() });
+      showMonitors();
+    };
+    let lastLine = "Waiting for the first check (takes under a minute).";
+    if (last.error) lastLine = "Last check failed: " + last.error;
+    else if (last.baseline) lastLine = "Baseline captured. Later checks compare against it.";
+    else if (last.changed) lastLine = `Changed: ${last.changed_percent}% of pixels.`;
+    else if ("changed" in last) lastLine = "No change at the last check.";
+    return el("div", { className: "monitor" },
+      el("h3", {}, document.createTextNode(m.url), el("span", { className: "badge", textContent: m.status, style: `color:${color}` })),
+      el("p", { textContent: `Every ${human(m.interval_minutes * 60)} · ${plural(m.checks, "check")} · ${plural(m.changes, "change")} · last checked ${ago(m.last_checked_at)} · next ${ago(m.next_check_at)}` }),
+      el("p", { textContent: lastLine }),
+      m.webhook_url ? el("p", { textContent: "Webhook: " + m.webhook_url }) : null,
+      el("div", { className: "actions" },
+        last.diff ? linkButton("Open last diff", last.diff) : null,
+        last.before ? linkButton("Before", last.before) : null,
+        last.after ? linkButton("After", last.after) : null,
+        last.baseline_url ? linkButton("Baseline", last.baseline_url) : null,
+        check, copyButton("Copy monitor ID", m.monitor_id), stop));
+  }
+
+  async function monitorList() {
+    const r = await fetch("/v1/monitors", { headers: headers() });
+    if (!r.ok) await fail(r);
+    const d = await r.json();
+    return [
+      el("p", { className: "note", textContent: "Checks only run while the server is awake. On Render's free plan it sleeps after 15 idle minutes: ping /healthz on a schedule (e.g. cron-job.org every 10 min), or use a paid plan." }),
+      ...(d.monitors.length ? d.monitors.map(monitorCard)
+        : [el("p", { className: "empty", textContent: "No pages watched yet. Enter a URL and press Start watching." })]),
+    ];
+  }
+
+  let monitorTimer;
+  async function showMonitors() {
+    clearTimeout(monitorTimer);
+    if (tab !== "monitor") return;
+    try { $("result").replaceChildren(...await monitorList()); }
+    catch (err) { $("status").className = "error"; $("status").textContent = err.message; }
+    monitorTimer = setTimeout(showMonitors, 15000);  // keep "last checked" fresh
+  }
+
   const runners = {
     async shot(url) {
       const p = shotParams(); p.set("url", url); p.set("share", "true"); p.set("type", $("type").value);
@@ -301,6 +376,18 @@
       ];
     },
 
+    async monitor(url) {
+      const options = { width: Number($("width").value) || 1280, full_page: $("full_page").checked,
+        hide_banners: $("hide_banners").checked, block_ads: $("block_ads").checked, timeout: 30000 };
+      if ($("device").value.trim()) options.emulate_device = $("device").value.trim();
+      const body = { url, interval_minutes: Number($("interval").value), threshold_percent: Number($("threshold").value) || 0, options };
+      if ($("webhook").value.trim()) body.webhook_url = $("webhook").value.trim();
+      const r = await fetch("/v1/monitors", { method: "POST", headers: headers(true), body: JSON.stringify(body) });
+      if (!r.ok) await fail(r);
+      setTimeout(showMonitors, 8000);  // the baseline lands within the next tick
+      return monitorList();
+    },
+
     async pdf(url) {
       const p = new URLSearchParams({ url, timeout: "30000", share: "true", format: $("format").value,
         landscape: $("landscape").checked, hide_banners: $("hide_banners").checked, block_ads: $("block_ads").checked });
@@ -332,7 +419,8 @@
     try {
       const nodes = await runners[tab](url);
       result.replaceChildren(...nodes);
-      status.textContent = `Done in ${((Date.now() - started) / 1000).toFixed(1)}s`;
+      status.textContent = tab === "monitor" ? "Watching. The first check (the baseline) runs within a minute."
+        : `Done in ${((Date.now() - started) / 1000).toFixed(1)}s`;
     } catch (err) {
       status.className = "error";
       status.textContent = err.message || String(err);

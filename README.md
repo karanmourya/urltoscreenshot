@@ -25,6 +25,7 @@
   <a href="#web-interface">Web interface</a> ·
   <a href="#for-ai-agents">For AI agents</a> ·
   <a href="#mcp-server">MCP</a> ·
+  <a href="#page-monitoring">Monitoring</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#authentication">Authentication</a> ·
   <a href="#usage">Usage</a> ·
@@ -51,6 +52,8 @@ It also does what an agent's own browser can't:
 
 - **Compare pages.** Preview vs production, or today vs yesterday: percent
   changed, the changed regions, and a marked-up image.
+- **Watch pages for you.** Check a pricing page, a competitor or your own
+  site on a schedule and get a webhook with a marked-up diff when it changes.
 - **Share what it saw.** Every capture can get a public link, ready for a pull
   request, an issue or a chat.
 - **Work for agents without a browser.** Chat apps, cloud agents and CI
@@ -94,6 +97,10 @@ needed.
 **Compare and share**
 - Visual diff of two URLs, or of a page against an earlier capture
 - Share links: `share=true` gives a public URL for any capture, and you can delete it any time
+
+**Monitor**
+- [Watch a page](#page-monitoring) on a schedule; a signed webhook tells you when it changes, with the diff
+- From the API, the web interface's Monitor tab, or an agent ("watch this page")
 
 **Use it from**
 - A [web interface](#web-interface) at `/`
@@ -215,9 +222,16 @@ writing any code.
   much changed, the marked-up diff and both captures, plus a "Copy as
   Markdown" button that gives you a before/after/diff table for a pull request.
 - **PDF**: preview and download, in A4, Letter, Legal or A3.
+- **Monitor**: watch a page every 5 minutes to every day, with an optional
+  webhook. Each watched page shows its last result, with links to the last
+  diff, a **Check now** button and **Stop watching**.
 
 <p align="center">
   <img src="docs/assets/ui-compare.png" alt="Web interface: compare tab showing 7.5% changed with changes marked in red" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/assets/ui-monitor.png" alt="Web interface: monitor tab watching news.ycombinator.com (6% changed at the last check) and example.com" width="820">
 </p>
 
 The page is plain HTML and JavaScript calling the same API, so it needs nothing
@@ -352,6 +366,9 @@ tools, even if it has none of its own: chat apps, cloud agents, CI sandboxes.
 | `compare_pages` | Diff two pages, or a page against an earlier capture: percent changed, regions, a marked-up image and share links |
 | `save_pdf` | The page as a PDF share link |
 | `delete_share_link` | Take share links down before they expire ("delete that screenshot link") |
+| `watch_page` | [Monitor](#page-monitoring) a page on a schedule and call a webhook when it changes |
+| `list_monitors` | Watched pages, with their last result and diff links |
+| `stop_monitor` | Stop watching a page |
 | `list_devices` | Device names for the `device` option |
 
 Every result that has an image also has a public share link, so the agent can
@@ -725,6 +742,87 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" \
 - Animated content (carousels, videos, timestamps) shows up as changes. Use
   `delay`, `hide_banners` or `block_ads` to make captures more stable.
 
+### Page monitoring
+
+Let the server watch a page for you. It screenshots the page on a schedule,
+diffs it against the previous capture, and calls your webhook when it changes.
+
+> [!IMPORTANT]
+> **Monitoring needs a server that stays awake.** Checks run on a timer inside
+> the app. Render's free plan puts the service to sleep after 15 minutes
+> without traffic, and a sleeping server checks nothing. Either:
+>
+> - **Ping `/healthz` with a cron job** every 10 minutes, for example with
+>   [cron-job.org](https://cron-job.org), UptimeRobot or a GitHub Actions
+>   schedule. `/healthz` needs no key. Render's free plan gives 750 instance
+>   hours a month, enough for one service running all month.
+> - **Or use a paid plan** (Render Starter or above), which never sleeps.
+>
+> Also set `REDIS_URL`: without it, monitors live in memory and are lost
+> whenever the service restarts or redeploys. Checks missed while the server
+> was down run as soon as it is back.
+
+```bash
+curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/monitors" -d '{
+  "url": "https://example.com/pricing",
+  "interval_minutes": 60,
+  "webhook_url": "https://your-app.com/hooks/page-changed",
+  "webhook_secret": "s3cret",
+  "options": { "full_page": true, "hide_banners": true }
+}'
+# 201 {"monitor_id": "1NOj7_gD9LlX", "status": "waiting for first check", ...}
+```
+
+1. **Within a minute**, the first check captures the page. That capture is the
+   baseline.
+2. **Every `interval_minutes`** (5 minutes to 7 days), it captures the page
+   again and runs the [visual diff](#visual-diff) against the baseline.
+3. **When it changed**, your webhook gets a POST, and the new capture becomes
+   the baseline for the next check:
+
+```json
+{
+  "event": "monitor.changed",
+  "monitor_id": "1NOj7_gD9LlX",
+  "url": "https://example.com/pricing",
+  "changed": true,
+  "changed_percent": 0.036,
+  "regions": [{ "x": 160, "y": 176, "width": 32, "height": 32 }],
+  "before": "https://<your-service>.onrender.com/c/….png",
+  "after": "https://<your-service>.onrender.com/c/….png",
+  "diff": "https://<your-service>.onrender.com/c/….jpg",
+  "checked_at": "2026-12-14T12:00:00Z",
+  "previous_change_at": null
+}
+```
+
+With a `webhook_secret`, every webhook carries `X-Webhook-Signature`, the
+HMAC-SHA256 of the body, the same as [async jobs](#async-jobs-and-webhooks).
+If the page fails to load three checks in a row, you get one
+`monitor.failing` webhook with the error. No webhook? Read the results with
+`GET /v1/monitors`.
+
+| Method | Path | |
+|---|---|---|
+| `POST` | `/v1/monitors` | Start watching a page |
+| `GET` | `/v1/monitors` | Your monitors, with each one's last result |
+| `GET` | `/v1/monitors/{id}` | One monitor |
+| `POST` | `/v1/monitors/{id}/check` | Check now instead of waiting |
+| `DELETE` | `/v1/monitors/{id}` | Stop watching |
+
+- `threshold_percent` (default `0`) ignores changes smaller than this share of
+  the page. `0` already ignores rendering noise and still catches one changed
+  digit in a price (0.036% of the page above), so raise it only for pages with
+  small moving parts.
+- `options` takes the screenshot fields (`width`, `full_page`, `selector`,
+  `emulate_device`, `dark_mode`…). Use `selector` to watch just the part you
+  care about, like `#pricing`, so a changing banner elsewhere doesn't count.
+- Monitors belong to the API key that made them; other keys can't see, check
+  or delete them. One key can have up to 20 (`MONITORS_PER_KEY`).
+- Diff images are [share links](#share-links), so they expire after
+  `CAPTURE_TTL`. The baseline is stored with the monitor and doesn't expire.
+- Running several instances on one Redis? Each check runs on only one of them.
+
 ## API reference
 
 | Method | Path | Returns |
@@ -743,8 +841,12 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" \
 | `POST` | `/mcp` | MCP over Streamable HTTP (see [MCP server](#mcp-server)) |
 | `GET` | `/c/{capture_id}` | A shared capture, no auth needed |
 | `DELETE` | `/v1/captures/{capture_id}` | Take a share link down now. `204`, or `403` if another key made it |
+| `POST` | `/v1/monitors` | Watch a page; see [Page monitoring](#page-monitoring) |
+| `GET` | `/v1/monitors`, `/v1/monitors/{id}` | Your monitors and their last results |
+| `POST` | `/v1/monitors/{id}/check` | Run a check now |
+| `DELETE` | `/v1/monitors/{id}` | Stop watching |
 | `GET` | `/` | The [web interface](#web-interface) in a browser; a JSON index otherwise |
-| `GET` | `/healthz` | `{ status, browser, job_store, capture_store }`, no auth needed |
+| `GET` | `/healthz` | `{ status, browser, job_store, capture_store, monitors, monitor_store }`, no auth needed |
 | `GET` | `/docs` | Swagger UI, no auth needed |
 
 ### Screenshot options
@@ -820,9 +922,12 @@ Everything is set through environment variables (see [`app/config.py`](app/confi
 | `DEFAULT_QUALITY` | `80` | Default JPEG quality |
 | `DEFAULT_TIMEOUT_MS` | `10000` | Default navigation timeout |
 | `JOB_TTL` | `86400` | How long async jobs are kept, in seconds |
-| `REDIS_URL` | – | e.g. `redis://localhost:6379/0`. Store async jobs in Redis instead of memory. |
+| `REDIS_URL` | – | e.g. `redis://localhost:6379/0`. Store async jobs, share links and monitors in Redis instead of memory. |
 | `CAPTURE_TTL` | `86400` | How long share links work, in seconds |
 | `CAPTURE_MEMORY_MB` | `64` | Memory cap for shared captures when Redis isn't set |
+| `MONITOR_MIN_INTERVAL` | `300` | Shortest monitor interval, in seconds |
+| `MONITOR_TICK` | `30` | How often the scheduler looks for due checks, in seconds |
+| `MONITORS_PER_KEY` | `20` | Most monitors one API key may have |
 | `PUBLIC_URL` | Render's URL | Host used in share links, e.g. `https://shots.example.com` |
 | `DEBUG` | `false` | Include the real exception in `500` responses. Development only. |
 
@@ -848,6 +953,8 @@ web UI /  ┘                                    │
                                         │
                                         ▼
                   optional: store as a share link, diff against another capture
+
+monitor scheduler (every MONITOR_TICK s) ─▶ due monitors ─▶ capture ─▶ diff vs baseline ─▶ webhook
 ```
 
 - **One browser, many contexts.** Launching Chromium for every request costs
@@ -859,6 +966,9 @@ web UI /  ┘                                    │
   so pages load noticeably faster. The trade-off: text renders in system fonts.
   Remove `font` from `BLOCKED_RESOURCE_TYPES` in `config.py` if you need exact
   typography.
+- **Monitoring is a loop inside the app**, not an outside cron, so it needs
+  nothing extra to deploy, but it only runs while the process is awake (see
+  [Page monitoring](#page-monitoring)).
 - **No database required.** By default async jobs live in memory and are lost on
   restart. Point `REDIS_URL` at a Redis instance and they persist with
   the same TTL. If Redis is unreachable at boot, the service logs it and falls back
@@ -876,6 +986,7 @@ app/
 ├── jobs.py        job store (memory or Redis) and webhook delivery
 ├── captures.py    share links (memory or Redis)
 ├── diff.py        visual diff
+├── monitors.py    page monitoring: store, scheduler, webhooks
 ├── mcp_server.py  MCP tools
 ├── static/        the web interface (one HTML file)
 ├── models.py      request validation
@@ -896,7 +1007,8 @@ generated API key.
 The Dockerfile runs on any container host (Fly.io, Railway, Cloud Run, a VPS).
 See **[docs/deployment.md](docs/deployment.md)** for:
 
-- Render setup and keeping a free instance awake
+- Render setup and keeping a free instance awake (required for
+  [page monitoring](#page-monitoring): a cron ping on `/healthz`, or a paid plan)
 - managing API keys (adding, rotating, revoking)
 - persisting async jobs with Redis
 - a production checklist
@@ -909,9 +1021,9 @@ it:
 ```bash
 API_KEYS=localkey,secondkey RATE_LIMIT=1000 uv run uvicorn app.main:app --port 10000
 
-bash test_features.sh       # 53 checks: auth, formats, devices, batch, async, selectors,
+bash test_features.sh       # 65 checks: auth, formats, devices, batch, async, selectors,
                             # cleanup, metadata, links, markdown, timeouts, share links,
-                            # diff, MCP, errors, rate limit
+                            # diff, monitors, MCP, errors, rate limit
 ```
 
 The rate-limit check needs the default limit: run it against a server started
@@ -937,7 +1049,7 @@ Set `B`, `API_KEY`, `API_KEY2` or `PY` to point it at something else.
 - [x] Visual diff: two pages, or a page against an earlier capture
 - [x] MCP server, so agents without a browser can use it
 - [x] Web interface
-- [ ] Page monitoring: diff a page on a schedule and call a webhook when it changes
+- [x] Page monitoring: diff a page on a schedule and call a webhook when it changes
 - [ ] `wait_for`: wait for a selector to appear before capturing
 - [ ] `hide_selectors`: hide your own list of elements (chat widgets, popups)
 - [ ] Run async jobs on a separate worker, so a crash mid-job isn't lost

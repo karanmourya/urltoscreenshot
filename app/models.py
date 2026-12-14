@@ -101,3 +101,37 @@ class DiffRequest(BaseModel):
         opts.pop("url")
         opts.pop("type", None)
         return opts
+
+
+class MonitorRequest(BaseModel):
+    url: str
+    interval_minutes: float = Field(60, gt=0, le=7 * 24 * 60,
+                                    description="How often to check (minimum MONITOR_MIN_INTERVAL, 5 min by default)")
+    threshold_percent: float = Field(0, ge=0, le=100,
+                                     description="Percent of pixels that must change to count. 0 (default) = any "
+                                                 "real change; rendering noise is already filtered out. A changed "
+                                                 "price is often under 0.1%, so raise this only for busy pages.")
+    options: dict[str, Any] = Field(default_factory=dict,
+                                    description="Screenshot options (width, full_page, hide_banners, device…)")
+    webhook_url: Optional[str] = Field(None, description="Called with event monitor.changed or monitor.failing")
+    webhook_secret: Optional[str] = Field(None, description="Signs webhooks: HMAC-SHA256 in X-Webhook-Signature")
+
+    @field_validator("url")
+    @classmethod
+    def _url(cls, v):
+        if not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("url must be a valid http(s) URL")
+        return v
+
+    @field_validator("webhook_url")
+    @classmethod
+    def _hook(cls, v):
+        if v and not (v.startswith("http://") or v.startswith("https://")):
+            raise ValueError("webhook_url must be a valid http(s) URL")
+        return v
+
+    def capture_opts(self) -> dict[str, Any]:
+        opts = ScreenshotOptions(url=self.url, **self.options).to_opts()
+        opts.pop("url")
+        opts.pop("type", None)
+        return opts

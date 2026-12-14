@@ -77,6 +77,12 @@ CAPTURE_MEMORY_MB = int(_env("CAPTURE_MEMORY_MB", "64"))
 # Render sets RENDER_EXTERNAL_URL itself; otherwise the request's host is used.
 PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
 
+# Page monitoring. Shortest allowed interval, how often the scheduler looks
+# for due checks, and how many monitors one API key may have.
+MONITOR_MIN_INTERVAL_SECONDS = int(_env("MONITOR_MIN_INTERVAL", "300"))
+MONITOR_TICK_SECONDS = int(_env("MONITOR_TICK", "30"))
+MONITORS_PER_KEY = int(_env("MONITORS_PER_KEY", "20"))
+
 # Webhooks are signed with HMAC-SHA256 of the body, sent in this header.
 WEBHOOK_HEADER = "X-Webhook-Signature"
 

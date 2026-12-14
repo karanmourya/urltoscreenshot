@@ -165,11 +165,23 @@ D3=$(curl -s "${JH[@]}" -X POST "$B/v1/diff" -d "{\"before\":\"$OLD\",\"after\":
 check "diff: earlier JPEG capture vs now -> no false change" "stored False" "$(echo "$D3" | dj "d['before']['captured'], d['changed']" | tr -d "(),'")"
 check "diff: unknown capture id -> 400" 400 "$(code "${JH[@]}" -X POST "$B/v1/diff" -d '{"before":"AAAAAAAAAAAAAAAAAAAAAA","after":"https://example.com"}')"
 
+echo "=== MONITORS ==="
+check "monitor: interval too short -> 400" 400 "$(code "${JH[@]}" -X POST "$B/v1/monitors" -d '{"url":"https://example.com","interval_minutes":0.001}')"
+MON=$(curl -s "${JH[@]}" -X POST "$B/v1/monitors" -d '{"url":"https://example.com","interval_minutes":60,"options":{"width":800}}')
+MID=$(echo "$MON" | dj "d['monitor_id']")
+check "monitor: create -> waiting for first check" "waiting for first check" "$(echo "$MON" | dj "d['status']")"
+check "monitor: other key -> 403" 403 "$(code -H "X-API-Key: $KEY2" "$B/v1/monitors/$MID")"
+check "monitor: check now -> baseline" True "$(curl -s -H "$K" -X POST "$B/v1/monitors/$MID/check" | dj "d['result'].get('baseline')")"
+check "monitor: same page again -> no change" "False 2" "$(curl -s -H "$K" -X POST "$B/v1/monitors/$MID/check" | dj "d['result']['changed'], d['monitor']['checks']" | tr -d '(),')"
+check "monitor: listed for its key only" "1 0" "$(curl -s -H "$K" "$B/v1/monitors" | dj "sum(m['monitor_id']=='$MID' for m in d['monitors'])") $(curl -s -H "X-API-Key: $KEY2" "$B/v1/monitors" | dj "sum(m['monitor_id']=='$MID' for m in d['monitors'])")"
+check "monitor: delete -> 204" 204 "$(code -H "$K" -X DELETE "$B/v1/monitors/$MID")"
+check "monitor: gone after delete" 404 "$(code -H "$K" "$B/v1/monitors/$MID")"
+
 echo "=== MCP ==="
 MH=(-H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-06-18")
 check "mcp: no key -> 401" 401 "$(code "${MH[@]}" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
 NT=$(curl -s "${MH[@]}" -H "$K" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | $PY -c "import sys,json;print(len(json.load(sys.stdin)['result']['tools']))")
-check "mcp: tools/list has 8 tools" 8 "$NT"
+check "mcp: tools/list has 11 tools" 11 "$NT"
 MR=$(curl -s "${MH[@]}" -X POST "$B/mcp?key=$KEY" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_page","arguments":{"url":"https://example.com"}}}')
 check "mcp: read_page via ?key= returns the page" 1 "$(echo "$MR" | grep -c 'Example Domain')"
 MS=$(curl -s "${MH[@]}" -H "$K" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screenshot_page","arguments":{"url":"https://example.com"}}}')

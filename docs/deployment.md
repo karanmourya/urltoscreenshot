@@ -78,6 +78,11 @@ Render's free services go to sleep after about 15 minutes without traffic.
 Waking up takes a while because Chromium has to boot again, and in-memory async
 jobs are lost.
 
+**Page monitoring needs this.** Monitor checks run on a timer inside the app,
+so a sleeping service checks nothing until a request wakes it. If you use
+`/v1/monitors`, keep the service awake with the ping below or use a paid plan,
+and set `REDIS_URL` so monitors survive restarts and redeploys.
+
 - **Ping it.** Point UptimeRobot, cron-job.org or a scheduled GitHub Action at
   `GET /healthz` every 10 minutes. It needs no key.
 - **Retry on `503`.** Requests that arrive while the browser is still booting

@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import auth, browser, captures, config, errors, jobs, mcp_server, routes, screenshot
+from app import auth, browser, captures, config, errors, jobs, mcp_server, monitors, routes, screenshot
 from app.auth import AuthError
 
 logging.basicConfig(level=logging.INFO)
@@ -25,12 +25,14 @@ async def lifespan(app: FastAPI):
                      "Set API_KEYS (comma-separated).")
     await jobs.init_store()
     await captures.init_store()
+    await monitors.init_store()
     sweeper = asyncio.create_task(_background_sweep())
     await screenshot.load_devices()
     try:
         await browser.start_browser()
     except Exception:
         logger.exception("Chromium failed to start — service will return 503 until fixed.")
+    monitors.start_scheduler()
     try:
         async with mcp_server.mcp.session_manager.run():
             yield
@@ -39,6 +41,7 @@ async def lifespan(app: FastAPI):
         await browser.stop_browser()
         await jobs.close_store()
         await captures.close_store()
+        await monitors.stop()
 
 
 def create_app() -> FastAPI:

@@ -19,8 +19,8 @@ from mcp.server.mcpserver import Context, Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
-from app import browser as browser_mod, captures, diff, extract, screenshot
-from app.models import ScreenshotOptions
+from app import browser as browser_mod, captures, config, diff, extract, monitors, screenshot
+from app.models import MonitorRequest, ScreenshotOptions
 
 INSTRUCTIONS = """\
 Tools for looking at and reading web pages through a real Chromium browser.
@@ -32,6 +32,8 @@ Tools for looking at and reading web pages through a real Chromium browser.
 - save_pdf: a PDF of the page, as a share link.
 - delete_share_link: take a share link down now (only links made with the
   same API key).
+- watch_page / list_monitors / stop_monitor: check a page on a schedule and
+  call a webhook when it changes visually.
 Share links are public to anyone who has them and expire after 24 hours.
 Put them in pull requests, issues or messages so people can see what you saw.
 """
@@ -276,6 +278,71 @@ async def delete_share_link(
         except captures.NotOwner:
             lines.append(f"{value}: not deleted, it was created with a different API key")
     return "\n".join(lines)
+
+
+@mcp.tool(title="Watch a page for changes")
+@_explained
+async def watch_page(
+    ctx: Context,
+    url: Annotated[str, Field(description="Page to watch (http or https)")],
+    interval_minutes: Annotated[float, Field(ge=1, le=10080, description="How often to check. Minimum 5 by default")] = 60,
+    webhook_url: Annotated[str | None, Field(description="Called (POST JSON, event monitor.changed) when the page changes")] = None,
+    webhook_secret: Annotated[str | None, Field(description="Signs each webhook: HMAC-SHA256 in X-Webhook-Signature")] = None,
+    threshold_percent: Annotated[float, Field(ge=0, le=100, description="Percent of pixels that must change; 0 = any real change")] = 0,
+    width: Annotated[int, Field(ge=320, le=3840)] = 1280,
+    full_page: bool = False,
+    selector: Annotated[str | None, Field(description="Watch only this element, e.g. '#price'")] = None,
+) -> str:
+    """Watch a page: screenshot it every interval_minutes and compare with
+    the previous capture. When it changes, the webhook gets the percent
+    changed, the changed regions and before/after/diff share links. Without
+    a webhook, read results later with list_monitors. Cookie banners and ads
+    are hidden so they don't count as changes. Checks only run while the
+    server is awake (see the server's README)."""
+    req = MonitorRequest(url=url, interval_minutes=interval_minutes, threshold_percent=threshold_percent,
+                         webhook_url=webhook_url, webhook_secret=webhook_secret,
+                         options={"width": width, "full_page": full_page, "selector": selector,
+                                  "hide_banners": True, "block_ads": True})
+    interval = int(req.interval_minutes * 60)
+    if interval < config.MONITOR_MIN_INTERVAL_SECONDS:
+        raise ValueError(f"interval_minutes must be at least {config.MONITOR_MIN_INTERVAL_SECONDS / 60:g}.")
+    request = _request(ctx)
+    try:
+        m = await monitors.create(owner=captures.owner_of(request), url=req.url, interval_seconds=interval,
+                                  threshold_percent=req.threshold_percent, options=req.capture_opts(),
+                                  webhook_url=req.webhook_url, webhook_secret=req.webhook_secret,
+                                  base_url=captures.base_url(request))
+    except monitors.LimitReached as e:
+        raise ValueError(str(e))
+    note = (f"Changes will be POSTed to {webhook_url}." if webhook_url
+            else "No webhook: check results with list_monitors.")
+    return (f"Watching {url} every {req.interval_minutes:g} min. Monitor ID: {m.monitor_id}. "
+            f"The first check (the baseline) runs within a minute. {note}")
+
+
+@mcp.tool(title="List monitors")
+@_explained
+async def list_monitors(ctx: Context) -> str:
+    """Pages being watched with this API key: status, number of checks and
+    changes, and the last result (with diff links when it changed)."""
+    items = await monitors.list_owned(captures.owner_of(_request(ctx)))
+    if not items:
+        return "No monitors. Create one with watch_page."
+    return json.dumps([monitors.public_view(m) for m in items], indent=1)
+
+
+@mcp.tool(title="Stop watching a page")
+@_explained
+async def stop_monitor(
+    ctx: Context,
+    monitor_id: Annotated[str, Field(description="From watch_page or list_monitors")],
+) -> str:
+    """Delete a monitor so the page is no longer checked."""
+    try:
+        ok = await monitors.delete(monitor_id, captures.owner_of(_request(ctx)))
+    except monitors.NotOwner:
+        raise ValueError("That monitor was created with a different API key.")
+    return f"Stopped monitor {monitor_id}." if ok else f"No monitor {monitor_id} (already stopped?)."
 
 
 @mcp.tool(title="List device presets")

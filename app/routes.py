@@ -14,8 +14,8 @@ from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from fastapi import HTTPException
 
-from app import auth, browser as browser_mod, captures, config, diff, errors, extract, jobs, screenshot
-from app.models import AsyncRequest, BatchRequest, DiffRequest, ScreenshotOptions
+from app import auth, browser as browser_mod, captures, config, diff, errors, extract, jobs, monitors, screenshot
+from app.models import AsyncRequest, BatchRequest, DiffRequest, MonitorRequest, ScreenshotOptions
 
 logger = logging.getLogger("urltoscreenshot.routes")
 
@@ -370,6 +370,74 @@ async def delete_capture(capture: str, request: Request, _auth: str = Depends(re
     return Response(status_code=204)
 
 
+# --- Monitoring --------------------------------------------------------------
+
+@router.post("/v1/monitors", status_code=201)
+async def create_monitor(req: MonitorRequest, request: Request, _auth: str = Depends(require_auth)):
+    """Watch a page: screenshot it every interval_minutes, diff against the
+    last capture, and call webhook_url when more than threshold_percent
+    changed. The first check (the baseline) runs within a minute."""
+    interval = int(req.interval_minutes * 60)
+    if interval < config.MONITOR_MIN_INTERVAL_SECONDS:
+        return errors.bad_request(
+            f"interval_minutes must be at least {config.MONITOR_MIN_INTERVAL_SECONDS / 60:g}.",
+            {"param": "interval_minutes"})
+    try:
+        opts = req.capture_opts()
+        m = await monitors.create(
+            owner=captures.owner_of(request), url=req.url, interval_seconds=interval,
+            threshold_percent=req.threshold_percent, options=opts,
+            webhook_url=req.webhook_url, webhook_secret=req.webhook_secret,
+            base_url=captures.base_url(request))
+    except monitors.LimitReached as e:
+        return errors.error_response(409, str(e))
+    return JSONResponse(monitors.public_view(m), status_code=201)
+
+
+@router.get("/v1/monitors")
+async def list_monitors(request: Request, _auth: str = Depends(require_auth)):
+    """Monitors created with this API key, with their last result."""
+    items = await monitors.list_owned(captures.owner_of(request))
+    return JSONResponse({"count": len(items), "monitors": [monitors.public_view(m) for m in items]})
+
+
+async def _owned_monitor(monitor_id: str, request: Request):
+    try:
+        m = await monitors.get_owned(monitor_id, captures.owner_of(request))
+    except monitors.NotOwner:
+        return None, errors.forbidden("This monitor was created with a different API key.")
+    if m is None:
+        return None, errors.not_found("Monitor not found.")
+    return m, None
+
+
+@router.get("/v1/monitors/{monitor_id}")
+async def get_monitor(monitor_id: str, request: Request, _auth: str = Depends(require_auth)):
+    m, err = await _owned_monitor(monitor_id, request)
+    return err or JSONResponse(monitors.public_view(m))
+
+
+@router.post("/v1/monitors/{monitor_id}/check")
+async def check_monitor(monitor_id: str, request: Request, _auth: str = Depends(require_auth)):
+    """Run a check now instead of waiting. Returns its result."""
+    m, err = await _owned_monitor(monitor_id, request)
+    if err:
+        return err
+    if not browser_mod.is_ready():
+        return errors.unavailable()
+    result = await monitors.check(m)
+    return JSONResponse({"monitor": monitors.public_view(m), "result": result})
+
+
+@router.delete("/v1/monitors/{monitor_id}")
+async def delete_monitor(monitor_id: str, request: Request, _auth: str = Depends(require_auth)):
+    m, err = await _owned_monitor(monitor_id, request)
+    if err:
+        return err
+    await monitors.delete(monitor_id, captures.owner_of(request))
+    return Response(status_code=204)
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -393,7 +461,8 @@ async def shared_capture(name: str):
 async def healthz():
     return JSONResponse({"status": "ok", "browser": browser_mod.is_ready(),
                          "job_store": jobs.store_name(),
-                         "capture_store": captures.store_name()})
+                         "capture_store": captures.store_name(),
+                         "monitors": await monitors.count(), "monitor_store": monitors.store_name()})
 
 
 _UI = Path(__file__).parent / "static" / "index.html"
@@ -422,6 +491,11 @@ async def root(request: Request):
             "GET /v1/markdown",
             "POST /v1/diff",
             "DELETE /v1/captures/{capture_id}",
+            "POST /v1/monitors",
+            "GET /v1/monitors",
+            "GET /v1/monitors/{monitor_id}",
+            "POST /v1/monitors/{monitor_id}/check",
+            "DELETE /v1/monitors/{monitor_id}",
             "GET /c/{capture_id} (public share links)",
         ],
     })

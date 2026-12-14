@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-14  
 **Stack:** FastAPI 0.168, Playwright 1.49 (Chromium), MCP SDK 2.3, Python 3.12  
-**Result:** all 53 checks pass.
+**Result:** all 65 checks pass (the 53 below, plus 4 for deleting share links and 8 for monitors, added since).
 
 Each check is a real HTTP call against a running instance, made by
 [`test_features.sh`](test_features.sh). The suite runs with a raised rate limit
@@ -84,7 +84,18 @@ bash test_features.sh   # only the RATE LIMIT section matters here
 ## Extra checks run by hand
 
 - **Per-key rate limits:** after `localkey` was throttled, `secondkey` still got `200`.
-- **MCP with the official client:** all 7 tools called through `mcp.Client` over
+- **Page monitoring:** a local page watched with a 5 s interval: the baseline
+  landed on the first check, unchanged checks reported 0%, and changing a price
+  from $10 to $15 was caught (0.036%, one region boxed on the digit) and sent a
+  `monitor.changed` webhook with a valid signature. An unreachable page sent one
+  `monitor.failing` webhook after three failures. With Redis, a monitor survived
+  a server restart and the stored baseline caught a change made while it was down.
+  The web interface's Monitor tab and the `watch_page`, `list_monitors` and
+  `stop_monitor` MCP tools were driven end to end.
+- **Deleting share links:** through the API, the MCP tool (with a second key
+  refused) and the web interface's buttons; a Compare delete leaves an earlier
+  baseline capture alone.
+- **MCP with the official client:** all 7 original tools called through `mcp.Client` over
   Streamable HTTP, with the key in a header and in `?key=`. Bad input (bad URL,
   unknown device, missing selector, unreachable host, unknown capture) comes back
   as a readable tool error. At the default limit, 3 handshakes plus listings cost
