@@ -72,6 +72,7 @@ your own server, behind your own API keys. It fits on a free Render instance.
 - **Element screenshots**: pass a CSS `selector` and get just that element
 - **Clean captures**: `hide_banners` removes cookie and consent pop-ups, `block_ads` blocks ad networks
 - **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
+- **Share links**: add `share=true` and get a public URL for the capture, ready for a PR, an issue or a chat
 - **Batches** of up to 10 URLs in one request
 - **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256, with an optional Redis store so they survive restarts
 - **API-key auth** with as many keys as you like, sent as `Authorization: Bearer` or `X-API-Key`
@@ -489,7 +490,7 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/async/screenshot
 
 You can poll `GET /v1/jobs/{job_id}` with `Authorization: Bearer <access_token>`.
 The access token only works for that one job; it is not an API key.
-Your admin key works there too. Polling without a token returns `401`.
+Any API key works there too. Polling without a token returns `401`.
 Or you can wait: when the job finishes, the result is POSTed to `webhook_url`
 and signed in the `X-Webhook-Signature` header. Check the
 signature before you trust the body:
@@ -507,6 +508,29 @@ Jobs expire after 24 hours. They live in memory unless you set
 `REDIS_URL`. With Redis, jobs survive restarts and any instance can
 answer a poll.
 
+### Share links
+
+Add `share=true` to `/v1/screenshots/image`, `/v1/screenshots/json` or
+`/v1/pdf` and the capture is also stored under a public link. Anyone with the
+link can open it without a key, so you can drop it into a pull request, an
+issue or a Slack message. `/v1/screenshots/json` puts the link in the body; the
+image and PDF endpoints put it in the `X-Share-URL` header.
+
+```bash
+curl -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true"
+# { "image": "…", "capture_id": "1LZ-zy09tT8R8GC3qDBFrA",
+#   "share_url": "https://your-app.onrender.com/c/1LZ-zy09tT8R8GC3qDBFrA.jpg",
+#   "expires_at": "2026-12-15T10:00:00Z", … }
+```
+
+- Links expire after 24 hours (`CAPTURE_TTL`).
+- The id is 128 random bits, so links can't be guessed or listed. Treat a link
+  like the image itself: whoever has it can see it.
+- Without Redis, captures are kept in memory, capped at 64&nbsp;MB
+  (`CAPTURE_MEMORY_MB`) with the oldest dropped first. With `REDIS_URL` set,
+  they go to Redis and survive restarts.
+- Links use `PUBLIC_URL` as their host. On Render this is filled in for you.
+
 ## API reference
 
 | Method | Path | Returns |
@@ -521,7 +545,8 @@ answer a poll.
 | `GET` | `/v1/metadata` | Title, description, canonical, Open Graph, Twitter, icons, favicon |
 | `GET` | `/v1/links` | `{ count, totals, links[] }` with `href`, `text`, `type`, `nofollow` |
 | `GET` | `/v1/markdown` | `{ title, word_count, markdown }`, or `text/markdown` with `format=text` |
-| `GET` | `/healthz` | `{ status, browser, job_store }`, no auth needed |
+| `GET` | `/c/{capture_id}` | A shared capture, no auth needed |
+| `GET` | `/healthz` | `{ status, browser, job_store, capture_store }`, no auth needed |
 | `GET` | `/docs` | Swagger UI, no auth needed |
 
 ### Screenshot options
@@ -596,6 +621,9 @@ Everything is set through environment variables (see [`app/config.py`](app/confi
 | `DEFAULT_TIMEOUT_MS` | `10000` | Default navigation timeout |
 | `JOB_TTL` | `86400` | How long async jobs are kept, in seconds |
 | `REDIS_URL` | – | e.g. `redis://localhost:6379/0`. Store async jobs in Redis instead of memory. |
+| `CAPTURE_TTL` | `86400` | How long share links work, in seconds |
+| `CAPTURE_MEMORY_MB` | `64` | Memory cap for shared captures when Redis isn't set |
+| `PUBLIC_URL` | Render's URL | Host used in share links, e.g. `https://shots.example.com` |
 | `DEBUG` | `false` | Include the real exception in `500` responses. Development only. |
 
 > Upgrading from an older version? The old `PIXFORGE_*` names (`PIXFORGE_API_KEY`,

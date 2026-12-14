@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import auth, browser, config, errors, jobs, routes, screenshot
+from app import auth, browser, captures, config, errors, jobs, routes, screenshot
 from app.auth import AuthError
 
 logging.basicConfig(level=logging.INFO)
@@ -23,6 +23,7 @@ async def lifespan(app: FastAPI):
         logger.error("No API keys configured: every /v1 request will get 401. "
                      "Set API_KEYS (comma-separated).")
     await jobs.init_store()
+    await captures.init_store()
     sweeper = asyncio.create_task(_background_sweep())
     await screenshot.load_devices()
     try:
@@ -35,6 +36,7 @@ async def lifespan(app: FastAPI):
         sweeper.cancel()
         await browser.stop_browser()
         await jobs.close_store()
+        await captures.close_store()
 
 
 def create_app() -> FastAPI:
@@ -57,7 +59,8 @@ def create_app() -> FastAPI:
 
     @app.middleware("http")
     async def rate_limit(request: Request, call_next):
-        if request.url.path in ("/healthz", "/", "/docs", "/openapi.json", "/redoc"):
+        if (request.url.path in ("/healthz", "/", "/docs", "/openapi.json", "/redoc")
+                or request.url.path.startswith("/c/")):
             return await call_next(request)
         # Resolve + cache the caller key (require_auth is async).
         try:

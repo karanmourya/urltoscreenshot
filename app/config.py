@@ -66,6 +66,17 @@ JOB_TTL_SECONDS = int(_env("JOB_TTL", str(24 * 60 * 60)))
 # survive restarts and work across instances. Empty = in-memory store.
 REDIS_URL = _env("REDIS_URL")
 
+# Shareable capture links (/c/<id>) expire after this many seconds.
+CAPTURE_TTL_SECONDS = int(_env("CAPTURE_TTL", str(24 * 60 * 60)))
+
+# Without Redis, captures are kept in memory up to this size; the oldest go
+# first. Keep it small on a 512 MB instance.
+CAPTURE_MEMORY_MB = int(_env("CAPTURE_MEMORY_MB", "64"))
+
+# Public base URL used in share links, e.g. https://shots.example.com.
+# Render sets RENDER_EXTERNAL_URL itself; otherwise the request's host is used.
+PUBLIC_URL = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
+
 # Webhooks are signed with HMAC-SHA256 of the body, sent in this header.
 WEBHOOK_HEADER = "X-Webhook-Signature"
 

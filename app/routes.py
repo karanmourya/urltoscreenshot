@@ -4,6 +4,7 @@ import base64
 import hmac
 import json
 import logging
+import time
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request, Response, Security
@@ -11,7 +12,7 @@ from fastapi.responses import JSONResponse
 
 from fastapi import HTTPException
 
-from app import auth, browser as browser_mod, config, errors, extract, jobs, screenshot
+from app import auth, browser as browser_mod, captures, config, errors, extract, jobs, screenshot
 from app.models import AsyncRequest, BatchRequest, ScreenshotOptions
 
 logger = logging.getLogger("urltoscreenshot.routes")
@@ -42,6 +43,7 @@ async def screenshot_image(
     selector: Optional[str] = None,
     block_ads: bool = False,
     hide_banners: bool = False,
+    share: bool = Query(False, description="Also store the capture and return a public link"),
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -62,7 +64,19 @@ async def screenshot_image(
         logger.exception("capture failed")
         detail = {"error": str(e)} if config.DEBUG else None
         return errors.server_error(details=detail)
-    return Response(content=data, media_type=media_type)
+    return await _bytes_response(data, media_type, opts["url"], share, request)
+
+
+async def _bytes_response(data: bytes, media_type: str, url: str, share: bool,
+                          request: Request) -> Response:
+    """Return the file; with share=true, also store it and link it in headers."""
+    response = Response(content=data, media_type=media_type)
+    if share:
+        info = await captures.share(data, media_type, url, request)
+        response.headers["X-Capture-Id"] = info["capture_id"]
+        response.headers["X-Share-URL"] = info["share_url"]
+        response.headers["X-Share-Expires"] = info["expires_at"]
+    return response
 
 
 @router.get("/v1/screenshots/json")
@@ -84,6 +98,7 @@ async def screenshot_json(
     selector: Optional[str] = None,
     block_ads: bool = False,
     hide_banners: bool = False,
+    share: bool = Query(False, description="Also store the capture and return a public link"),
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -102,6 +117,9 @@ async def screenshot_json(
         logger.exception("capture failed")
         detail = {"error": str(e)} if config.DEBUG else None
         return errors.server_error(details=detail)
+    if share:
+        result.update(await captures.share(base64.b64decode(result["image"]),
+                                           result["media_type"], opts["url"], request))
     return JSONResponse(result)
 
 
@@ -119,6 +137,7 @@ async def pdf_route(
     timeout: int = config.DEFAULT_TIMEOUT_MS,
     block_ads: bool = False,
     hide_banners: bool = False,
+    share: bool = Query(False, description="Also store the PDF and return a public link"),
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -139,7 +158,7 @@ async def pdf_route(
         logger.exception("pdf failed")
         detail = {"error": str(e)} if config.DEBUG else None
         return errors.server_error(details=detail)
-    return Response(content=data, media_type="application/pdf")
+    return await _bytes_response(data, "application/pdf", url, share, request)
 
 
 @router.post("/v1/batch")
@@ -202,7 +221,6 @@ async def _run_job(job_id: str, opts: dict) -> None:
 
 
 def _iso(ts: float) -> str:
-    import time
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(ts))
 
 
@@ -311,11 +329,24 @@ async def devices_route(request: Request, _auth: str = Depends(require_auth)):
                          "count": len(screenshot.list_devices())})
 
 
+# Shareable links — no auth. The id is the secret: 128 random bits.
+@router.get("/c/{name}", include_in_schema=False)
+async def shared_capture(name: str):
+    cap = await captures.get(name)
+    if cap is None:
+        return errors.not_found("Capture not found or expired.")
+    return Response(content=cap.data, media_type=cap.media_type, headers={
+        "Cache-Control": f"public, max-age={max(0, int(cap.expires_at - time.time()))}",
+        "X-Robots-Tag": "noindex",
+    })
+
+
 # Health checks — no auth.
 @router.get("/healthz")
 async def healthz():
     return JSONResponse({"status": "ok", "browser": browser_mod.is_ready(),
-                         "job_store": jobs.store_name()})
+                         "job_store": jobs.store_name(),
+                         "capture_store": captures.store_name()})
 
 
 @router.get("/")
@@ -334,5 +365,6 @@ async def root():
             "GET /v1/metadata",
             "GET /v1/links",
             "GET /v1/markdown",
+            "GET /c/{capture_id} (public share links)",
         ],
     })

@@ -134,6 +134,16 @@ check "markdown json" ok "$MD"
 CT=$(curl -s -o /dev/null -w '%{content_type}' -H "$K" "$B/v1/markdown?url=https://example.com&format=text" | cut -d';' -f1)
 check "markdown format=text" text/markdown "$CT"
 
+echo "=== SHARE LINKS ==="
+SJ=$(curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true")
+SURL=$(echo "$SJ" | $PY -c "import sys,json;print(json.load(sys.stdin).get('share_url',''))")
+check "json share=true returns share_url" 1 "$(echo "$SURL" | grep -c '/c/.*\.jpg$')" "$SURL"
+SH=$(curl -s -o /tmp/t_share.jpg -w '%{http_code} %{content_type}' "$SURL")
+check "share link opens without a key" "200 image/jpeg" "$SH"
+HURL=$(curl -s -D - -o /dev/null -H "$K" "$B/v1/pdf?url=https://example.com&share=true" | tr -d '\r' | grep -i '^x-share-url:' | cut -d' ' -f2)
+check "pdf share=true sets X-Share-URL" "200 application/pdf" "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$HURL")"
+check "unknown capture id -> 404" 404 "$(code "$B/c/AAAAAAAAAAAAAAAAAAAAAA.jpg")"
+
 echo "=== RATE LIMIT (10/min) ==="
 N=0; for i in $(seq 1 13); do C=$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices"); [ "$C" = "429" ] && N=$((N+1)); done
 check "rate limit blocks after 10" 3 "$N" "429s=$N (expect>=1)"
