@@ -79,6 +79,98 @@ your own server, behind your own API keys. It fits on a free Render instance.
 - **Uniform JSON errors**, with interactive Swagger docs at `/docs`
 - **Built for low memory**: one shared browser, an isolated context per request, fonts and media blocked
 
+## Examples
+
+Every image here came straight out of urltoscreenshot, unedited. Click one to open it
+full size.
+
+### Desktop
+
+`width=1440&height=900`
+
+<table>
+  <tr>
+    <td><img src="docs/assets/apple-desktop.jpg" alt="apple.com at 1440x900"></td>
+    <td><img src="docs/assets/linear-desktop.jpg" alt="linear.app at 1440x900"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><code>url=https://www.apple.com/in/</code></sub></td>
+    <td align="center"><sub><code>url=https://linear.app</code></sub></td>
+  </tr>
+</table>
+
+### Phone
+
+`emulate_device=iPhone 15 Pro`: one parameter sets the viewport, pixel ratio,
+user agent and touch support.
+
+<p align="center">
+  <img src="docs/assets/apple-phone.jpg" alt="apple.com emulated on an iPhone 15 Pro" width="250">
+  &nbsp;&nbsp;
+  <img src="docs/assets/linear-phone.jpg" alt="linear.app emulated on an iPhone 15 Pro" width="250">
+</p>
+
+### Before / after
+
+**Cookie banner.** `hide_banners=true` blocks consent-manager scripts and hides
+any banner that still shows up, including self-hosted ones like Stripe's.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>hide_banners=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/stripe-banner.jpg" alt="stripe.com with its cookie banner in the bottom right"></td>
+    <td><img src="docs/assets/stripe-clean.jpg" alt="stripe.com with the cookie banner removed"></td>
+  </tr>
+</table>
+
+**Ads.** `block_ads=true` stops ad and tracker networks before they load. On
+this news homepage it removes a full-screen takeover ad and the side skins. It
+also makes captures faster: without it, the same page never went network-idle
+and timed out at 30&nbsp;s. With it, the page loaded in under 4&nbsp;s.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>block_ads=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/news-ads-on.jpg" alt="News homepage covered by a full-screen ad and side ad skins"></td>
+    <td><img src="docs/assets/news-ads-off.jpg" alt="The same homepage with ads blocked"></td>
+  </tr>
+</table>
+
+**Light / dark.** `dark_mode=true` emulates `prefers-color-scheme: dark`, so
+sites with a dark theme render it.
+
+<table>
+  <tr>
+    <th>Default</th>
+    <th><code>dark_mode=true</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/github-light.jpg" alt="GitHub repository page in light mode"></td>
+    <td><img src="docs/assets/github-dark.jpg" alt="GitHub repository page in dark mode"></td>
+  </tr>
+</table>
+
+### One element
+
+`selector=h1` crops the capture to the first visible match:
+
+<p align="center">
+  <img src="docs/assets/linear-h1.png" alt="Only the h1 headline of linear.app" width="640">
+</p>
+
+### Full page
+
+`full_page=true` returns the whole scroll height in one request. An example
+capture of a long GitHub README (1280&times;15027&nbsp;px) is too tall to show
+here; open it from the repo at
+[`docs/assets/example-full-page.jpg`](docs/assets/example-full-page.jpg).
+
 ## For AI agents
 
 This repo is set up so a coding agent (Claude Code, Codex, Cursor, Copilot,
@@ -186,98 +278,6 @@ at `/docs`. URL-encode parameter values: a space is `%20`.
 **Changing the code?** Run `API_KEYS=localkey,secondkey RATE_LIMIT=1000 bash scripts/start.sh`,
 then `bash test_features.sh` against it (see [Testing](#testing)). Never commit
 `.env`.
-
-## Examples
-
-Every image here came straight out of urltoscreenshot, unedited. Click one to open it
-full size.
-
-### Desktop
-
-`width=1440&height=900`
-
-<table>
-  <tr>
-    <td><img src="docs/assets/apple-desktop.jpg" alt="apple.com at 1440x900"></td>
-    <td><img src="docs/assets/linear-desktop.jpg" alt="linear.app at 1440x900"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub><code>url=https://www.apple.com/in/</code></sub></td>
-    <td align="center"><sub><code>url=https://linear.app</code></sub></td>
-  </tr>
-</table>
-
-### Phone
-
-`emulate_device=iPhone 15 Pro`: one parameter sets the viewport, pixel ratio,
-user agent and touch support.
-
-<p align="center">
-  <img src="docs/assets/apple-phone.jpg" alt="apple.com emulated on an iPhone 15 Pro" width="250">
-  &nbsp;&nbsp;
-  <img src="docs/assets/linear-phone.jpg" alt="linear.app emulated on an iPhone 15 Pro" width="250">
-</p>
-
-### Before / after
-
-**Cookie banner.** `hide_banners=true` blocks consent-manager scripts and hides
-any banner that still shows up, including self-hosted ones like Stripe's.
-
-<table>
-  <tr>
-    <th>Default</th>
-    <th><code>hide_banners=true</code></th>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/stripe-banner.jpg" alt="stripe.com with its cookie banner in the bottom right"></td>
-    <td><img src="docs/assets/stripe-clean.jpg" alt="stripe.com with the cookie banner removed"></td>
-  </tr>
-</table>
-
-**Ads.** `block_ads=true` stops ad and tracker networks before they load. On
-this news homepage it removes a full-screen takeover ad and the side skins. It
-also makes captures faster: without it, the same page never went network-idle
-and timed out at 30&nbsp;s. With it, the page loaded in under 4&nbsp;s.
-
-<table>
-  <tr>
-    <th>Default</th>
-    <th><code>block_ads=true</code></th>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/news-ads-on.jpg" alt="News homepage covered by a full-screen ad and side ad skins"></td>
-    <td><img src="docs/assets/news-ads-off.jpg" alt="The same homepage with ads blocked"></td>
-  </tr>
-</table>
-
-**Light / dark.** `dark_mode=true` emulates `prefers-color-scheme: dark`, so
-sites with a dark theme render it.
-
-<table>
-  <tr>
-    <th>Default</th>
-    <th><code>dark_mode=true</code></th>
-  </tr>
-  <tr>
-    <td><img src="docs/assets/github-light.jpg" alt="GitHub repository page in light mode"></td>
-    <td><img src="docs/assets/github-dark.jpg" alt="GitHub repository page in dark mode"></td>
-  </tr>
-</table>
-
-### One element
-
-`selector=h1` crops the capture to the first visible match:
-
-<p align="center">
-  <img src="docs/assets/linear-h1.png" alt="Only the h1 headline of linear.app" width="640">
-</p>
-
-### Full page
-
-`full_page=true` returns the whole scroll height in one request. An example
-capture of a long GitHub README (1280&times;15027&nbsp;px) is too tall to show
-here; open it from the repo at
-[`docs/assets/example-full-page.jpg`](docs/assets/example-full-page.jpg).
 
 ## Quick start
 
