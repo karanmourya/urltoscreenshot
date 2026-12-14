@@ -137,3 +137,81 @@ async def get_links(browser: Browser, opts: dict, scope: str = "all") -> dict[st
     if scope != "all":
         links = [l for l in links if l["type"] == scope]
     return {**info, "count": len(links), "totals": totals, "links": links}
+
+
+# Pick the content root, mark hidden nodes on the live page (computed styles
+# don't survive cloning), then clone and strip everything that isn't content.
+_CONTENT_JS = r"""
+(mainOnly) => {
+  const textLen = (el) => (el.innerText || '').trim().length;
+  let root = document.body;
+  if (mainOnly) {
+    let best = null, bestLen = 0;
+    for (const el of document.querySelectorAll('article, main, [role="main"]')) {
+      const n = textLen(el);
+      if (n > bestLen) { best = el; bestLen = n; }
+    }
+    // Only trust it if it holds a real share of the page's text.
+    if (best && bestLen > textLen(document.body) * 0.25) root = best;
+  }
+  for (const el of root.querySelectorAll('*')) {
+    const cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden') el.setAttribute('data-pf-hidden', '');
+  }
+  const clone = root.cloneNode(true);
+  const drop = [
+    '[data-pf-hidden]', 'script', 'style', 'noscript', 'template', 'svg', 'canvas',
+    'iframe', 'object', 'embed', 'form', 'button', 'input', 'select', 'textarea',
+    'dialog', '[hidden]', '[aria-hidden="true"]',
+  ];
+  if (mainOnly) {
+    drop.push('nav', 'aside', 'footer', '[role="navigation"]', '[role="complementary"]',
+              '[role="contentinfo"]');
+    // A site header sits outside the article; an article's own <header> holds its title.
+    if (root === document.body) drop.push('header', '[role="banner"]');
+  }
+  clone.querySelectorAll(drop.join(',')).forEach((el) => el.remove());
+  const abs = (u) => { try { return new URL(u, document.baseURI).href; } catch { return null; } };
+  clone.querySelectorAll('a[href]').forEach((a) => {
+    const href = a.getAttribute('href');
+    if (href.startsWith('#') || /^javascript:/i.test(href)) a.removeAttribute('href');
+    else a.setAttribute('href', abs(href) || href);
+  });
+  clone.querySelectorAll('img').forEach((img) => {
+    // Lazy loaders often keep the real URL in data-src.
+    const src = img.getAttribute('src');
+    const real = (!src || src.startsWith('data:')) ? (img.getAttribute('data-src') || src) : src;
+    if (!real || real.startsWith('data:')) { img.remove(); return; }
+    img.setAttribute('src', abs(real) || real);
+    img.removeAttribute('srcset');
+  });
+  return { title: (document.title || '').trim() || null, html: clone.innerHTML };
+}
+"""
+
+
+def html_to_markdown(html: str, images: bool = True) -> str:
+    # Imported lazily so the rest of the app doesn't pay for bs4 at startup.
+    import re
+
+    from markdownify import markdownify
+
+    strip = [] if images else ["img"]
+    md = markdownify(html, heading_style="ATX", bullets="-", strip=strip)
+    md = re.sub(r"[ \t]+\n", "\n", md)       # trailing spaces
+    md = re.sub(r"\n{3,}", "\n\n", md)        # runs of blank lines
+    return md.strip() + "\n"
+
+
+async def get_markdown(browser: Browser, opts: dict, main_only: bool = True,
+                       images: bool = True) -> dict[str, Any]:
+    async with open_page(browser, opts, blocked_types=EXTRACT_BLOCKED_TYPES) as (page, response):
+        content = await page.evaluate(_CONTENT_JS, main_only)
+        info = _page_info(opts, page, response)
+    markdown = html_to_markdown(content["html"], images=images)
+    return {
+        **info,
+        "title": content["title"],
+        "word_count": len(markdown.split()),
+        "markdown": markdown,
+    }
