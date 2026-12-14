@@ -258,15 +258,10 @@ sites with a dark theme render it.
 
 ### Full page
 
-`full_page=true` returns the whole scroll height in one request. This one is a
-long GitHub README at 1280&times;15027&nbsp;px:
-
-<p align="center">
-  <a href="docs/assets/example-full-page.jpg">
-    <img src="docs/assets/example-full-page.jpg" alt="Full-page capture of a long GitHub README" width="260">
-  </a>
-  <br><sub>Click to open at full size.</sub>
-</p>
+`full_page=true` returns the whole scroll height in one request. An example
+capture of a long GitHub README (1280&times;15027&nbsp;px) is too tall to show
+here; open it from the repo at
+[`docs/assets/example-full-page.jpg`](docs/assets/example-full-page.jpg).
 
 ## Quick start
 
