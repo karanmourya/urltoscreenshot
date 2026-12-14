@@ -1,153 +1,82 @@
-# Pixforge — Feature Test Report
+# urltoscreenshot: test report
 
-**Date:** 2026-07-09
-**Stack:** FastAPI + Playwright (Chromium), Python 3.12
-**Result:** ✅ **24 / 24 features PASS** (rate-limit verified separately; the
-in-suite "fail" was only because the suite ran with a raised limit for clean
-results).
+**Date:** 2026-12-14  
+**Stack:** FastAPI 0.115, Playwright 1.49 (Chromium), Python 3.12  
+**Result:** all 39 checks pass.
 
-A reusable test script is committed as `test_features.sh`. Each feature below
-was exercised with a real HTTP call against a running instance.
+Each check is a real HTTP call against a running instance, made by
+[`test_features.sh`](test_features.sh). The suite runs with a raised rate limit
+so the other checks aren't throttled; the rate limit was then verified on its
+own at the default of 10/min (see below).
 
----
-
-## Test environment setup
+## How to reproduce
 
 ```bash
-cd C:/urltoscreenshot
-uv venv && uv pip install -r requirements.txt
+uv venv --python 3.12 && uv pip install -r requirements.txt
 uv run playwright install chromium chromium-headless-shell
 
-# Default limit (10/min) for rate-limit verification:
-PIXFORGE_API_KEY=localkey uv run uvicorn app.main:app --host 127.0.0.1 --port 10000
-
-# For a clean full run without rate-limit noise, raise the limit:
-# PIXFORGE_API_KEY=localkey PIXFORGE_RATE_LIMIT=1000 uv run uvicorn app.main:app --host 127.0.0.1 --port 10000
-```
-
-Wait for readiness:
-
-```bash
-curl -s http://127.0.0.1:10000/healthz
-# -> {"status":"ok","browser":true}
-```
-
----
-
-## Summary table
-
-| # | Feature | Method / Path | Expected | Result |
-|---|---------|---------------|----------|--------|
-| 1 | Auth required (no key) | GET `/v1/devices` | 401 | ✅ 401 |
-| 2 | RapidAPI header auth | GET `/v1/devices` + `X-RapidAPI-Key` | 200 | ✅ 200 |
-| 3 | Bearer admin auth | GET `/v1/devices` + `Authorization: Bearer` | 200 | ✅ 200 |
-| 4 | Device presets | GET `/v1/devices` | 133 devices | ✅ 133 |
-| 5 | Screenshot → JPEG | GET `/v1/screenshots/image?type=jpeg` | 200 + jpg | ✅ 14,628 B |
-| 6 | Screenshot → PNG | GET `/v1/screenshots/image?type=png` | 200 + png | ✅ 10,782 B |
-| 7 | Screenshot → Base64 JSON | GET `/v1/screenshots/json` | 200 + image | ✅ 16,575 B |
-| 8 | Device emulation (iPhone 14) | `emulate_device=iPhone%2014` | 200 | ✅ 200 |
-| 9 | Full page + dark mode | `full_page=true&dark_mode=true` | 200 + png | ✅ 200 |
-| 10 | Mobile viewport | `mobile=true&width=390&height=844` | 200 | ✅ 200 |
-| 11 | Delay + device scale | `delay=200&scale=2` | 200 | ✅ 200 |
-| 12 | PDF generation | GET `/v1/pdf?format=Letter&landscape=true` | 200 + PDF | ✅ 29,159 B |
-| 13 | Batch (2 URLs) | POST `/v1/batch` | total2 ok2 fail0 | ✅ `2 2 0` |
-| 14 | Batch limit (11 URLs) | POST `/v1/batch` (11 items) | 422 | ✅ 422 |
-| 15 | Error: bad URL (ftp) | `url=ftp://x.com` | 400 | ✅ 400 |
-| 16 | Error: unknown device | `emulate_device=Nope` | 400 | ✅ 400 |
-| 17 | Error: bad quality (200) | `quality=200` | 400 | ✅ 400 |
-| 18 | Async submit | POST `/v1/async/screenshots/image` | 202 + job_id | ✅ 202 |
-| 19 | Async completes | GET `/v1/jobs/{id}` (poll) | completed | ✅ completed |
-| 20 | Async result has image | job result `result.image` | present | ✅ present |
-| 21 | Async wrong token | GET `/v1/jobs/{id}` + bad token | 403 | ✅ 403 |
-| 22 | Async unknown job | GET `/v1/jobs/doesnotexist` | 404 | ✅ 404 |
-| 23 | Rate limit (10/min) | 13 rapid calls | 10×200 then 429 | ✅ 4×429 after budget |
-| 24 | X-RateLimit headers | every response | 3 headers | ✅ limit/remaining/reset |
-
----
-
-## Test code (reproducible)
-
-### Full suite — `test_features.sh`
-
-Saved in the repo root. Run it after the server is up:
-
-```bash
+# Full suite (raised limit)
+API_KEYS=localkey,secondkey RATE_LIMIT=1000 uv run uvicorn app.main:app --port 10000
 bash test_features.sh
+
+# Rate limit at its default
+API_KEYS=localkey,secondkey uv run uvicorn app.main:app --port 10000
+bash test_features.sh   # only the RATE LIMIT section matters here
 ```
 
-It covers auth, devices, sync image (jpeg/png), json, every capture parameter
-(emulate_device / full_page+dark / mobile / delay+scale), PDF, batch (valid + over-limit),
-error cases (bad url / unknown device / bad quality), async (submit → poll →
-result → wrong token → 404), and rate limiting. Output: `PASS=N FAIL=M`.
+## Results
 
-### Per-feature snippets (copy-paste)
+| # | Area | Check | Result |
+|---|---|---|---|
+| 1 | AUTH | no key -> 401 | ✅ 401 |
+| 2 | AUTH | Authorization: Bearer key -> 200 | ✅ 200 |
+| 3 | AUTH | X-API-Key header -> 200 | ✅ 200 |
+| 4 | AUTH | second configured key -> 200 | ✅ 200 |
+| 5 | AUTH | wrong key -> 401 | ✅ 401 |
+| 6 | AUTH | health check needs no key | ✅ 200 |
+| 7 | DEVICES | devices list returns >=100 | ✅ 133 |
+| 8 | SYNC IMAGE (jpeg) | image jpeg -> 200 + file>1KB | ✅ 200 |
+| 9 | SYNC IMAGE (png) | image png -> 200 + file>1KB | ✅ 200 |
+| 10 | SYNC JSON | json -> 200 + image bytes | ✅ 200 |
+| 11 | PARAM: emulate_device (iPhone 14) | emulate_device iPhone14 -> 200 | ✅ 200 |
+| 12 | PARAM: full_page + dark (png) | full_page+dark png -> 200 | ✅ 200 |
+| 13 | PARAM: mobile | mobile viewport -> 200 | ✅ 200 |
+| 14 | PARAM: delay + scale | delay+scale -> 200 | ✅ 200 |
+| 15 | PDF | pdf -> 200 + valid | ✅ 200 |
+| 16 | BATCH (2 urls) | batch 2 -> total2 ok2 fail0 | ✅ 200 |
+| 17 | BATCH limit (11 -> 422) | batch >10 -> 422 | ✅ 422 |
+| 18 | ERROR: bad url (ftp) -> 400 | bad url -> 400 | ✅ 400 |
+| 19 | ERROR: unknown device -> 400 | unknown device -> 400 | ✅ 400 |
+| 20 | ERROR: bad quality -> 400 | quality=200 -> 400 | ✅ 400 |
+| 21 | ASYNC job | async submit -> 202 | ✅ 202 |
+| 22 | ASYNC job | async job completes | ✅ completed |
+| 23 | ASYNC job | async result has image | ✅ done |
+| 24 | ASYNC wrong token -> 403 | wrong job token -> 403 | ✅ 403 |
+| 25 | ASYNC unknown job -> 404 | unknown job -> 404 | ✅ 404 |
+| 26 | ASYNC poll without token -> 401 | job poll without token -> 401 | ✅ 401 |
+| 27 | ASYNC poll without token -> 401 | job poll with an API key -> 200 | ✅ 200 |
+| 28 | ASYNC poll without token -> 401 | job token is not an API key -> 401 | ✅ 401 |
+| 29 | ELEMENT SCREENSHOT (selector) | selector=p -> 200 | ✅ 200 |
+| 30 | ELEMENT SCREENSHOT (selector) | selector with no match -> 400 | ✅ 400 |
+| 31 | ELEMENT SCREENSHOT (selector) | malformed selector -> 400 | ✅ 400 |
+| 32 | CLEANUP (hide_banners, block_ads) | hide_banners+block_ads -> 200 | ✅ 200 |
+| 33 | METADATA | metadata title | ✅ Example Domain |
+| 34 | LINKS | links scope=external | ✅ ok |
+| 35 | LINKS | links bad scope -> 400 | ✅ 400 |
+| 36 | MARKDOWN | markdown json | ✅ ok |
+| 37 | MARKDOWN | markdown format=text | ✅ text/markdown |
+| 38 | RATE LIMIT (10/min) | rate limit blocks after 10 | ✅ 3 of 13 requests got 429 at the default limit |
+| 39 | RATE LIMIT (10/min) | X-RateLimit headers present | ✅ 3 |
 
-```bash
-B="http://127.0.0.1:10000"
-K="Authorization: Bearer localkey"
+## Extra checks run by hand
 
-# 1-3 Auth
-curl -s -o /dev/null -w "%{http_code}\n" "$B/v1/devices"                       # 401
-curl -s -o /dev/null -w "%{http_code}\n" -H "X-RapidAPI-Key: rk" "$B/v1/devices" # 200
-curl -s -o /dev/null -w "%{http_code}\n" -H "$K" "$B/v1/devices"               # 200
-
-# 4 Devices
-curl -s -H "$K" "$B/v1/devices" | uv run python -c "import sys,json;print(json.load(sys.stdin)['count'])"
-
-# 5-6 Image jpeg / png
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&type=jpeg" -o shot.jpg
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&type=png"  -o shot.png
-
-# 7 JSON
-curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&dark_mode=true" \
-  | uv run python -c "import sys,json,base64;d=json.load(sys.stdin);print(len(base64.b64decode(d['image'])))"
-
-# 8-11 Parameters
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&emulate_device=iPhone%2014" -o d.jpg
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&full_page=true&dark_mode=true&type=png" -o fd.png
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&mobile=true&width=390&height=844" -o m.jpg
-curl -s -H "$K" "$B/v1/screenshots/image?url=https://example.com&delay=200&scale=2" -o ds.jpg
-
-# 12 PDF
-curl -s -H "$K" "$B/v1/pdf?url=https://example.com&format=Letter&landscape=true" -o page.pdf
-
-# 13-14 Batch
-curl -s -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/batch" \
-  -d '{"requests":[{"url":"https://example.com"},{"url":"https://example.org"}]}'
-
-# 15-17 Errors
-curl -s -o /dev/null -w "%{http_code}\n" -H "$K" "$B/v1/screenshots/json?url=ftp://x.com"
-curl -s -o /dev/null -w "%{http_code}\n" -H "$K" "$B/v1/screenshots/image?url=https://example.com&emulate_device=Nope"
-curl -s -o /dev/null -w "%{http_code}\n" -H "$K" "$B/v1/screenshots/json?url=https://example.com&quality=200"
-
-# 18-22 Async
-J=$(curl -s -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/async/screenshots/image" \
-  -d '{"url":"https://example.com","options":{"width":600}}')
-T=$(echo "$J" | uv run python -c "import sys,json;print(json.load(sys.stdin)['access_token'])")
-JID=$(echo "$J" | uv run python -c "import sys,json;print(json.load(sys.stdin)['job_id'])")
-curl -s -H "Authorization: Bearer $T" "$B/v1/jobs/$JID"     # poll -> completed
-curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer badtok" "$B/v1/jobs/$JID"  # 403
-curl -s -o /dev/null -w "%{http_code}\n" -H "$K" "$B/v1/jobs/doesnotexist"                    # 404
-
-# 23-24 Rate limit (default 10/min) — not in suite (would trip the budget)
-for i in $(seq 1 13); do curl -s -o /dev/null -w "%{http_code} " -H "$K" "$B/v1/devices"; done; echo
-# expect: 200 200 200 200 200 200 200 200 200 429 429 429 ...
-curl -s -D - -o /dev/null -H "$K" "$B/v1/devices" | grep -i x-ratelimit
-```
-
----
-
-## Notes
-
-- **One early confusion resolved:** binary image responses are correct; an
-  interim `test_features.sh` run showed "JSON text data" because it ran into the
-  10/min rate limit and received error envelopes. Re-running with
-  `PIXFORGE_RATE_LIMIT=1000` confirmed all image endpoints return valid
-  JPEG/PNG bytes. Rate limiting itself was then separately confirmed at the
-  default 10/min.
-- All error cases return the documented uniform envelope
-  `{"error":true,"code":N,"message":...,"details":...}`.
-- Async jobs transition `pending → processing → completed`; the in-memory store
-  honors the 24h TTL and HMAC-signed webhooks (webhook path tested at code level
-  in the previous session; signature verification snippet is in `tutorials.md`).
-```
+- **Per-key rate limits:** after `localkey` was throttled, `secondkey` still got `200`.
+- **Old env names:** a server started with only `PIXFORGE_API_KEY=oldkey` accepted
+  `X-API-Key: oldkey` and logged a deprecation warning.
+- **Webhooks:** an async job with `webhook_secret` delivered a POST whose
+  `X-Webhook-Signature` matched the HMAC-SHA256 of the body.
+- **Redis job store:** a job created with `REDIS_URL` set was still readable
+  after restarting the server. With Redis down at boot, the service fell back
+  to memory and `/healthz` reported `"job_store": "memory"`.
+- **Interactive docs:** `/docs` shows Authorize; a call without a key returns
+  401, the same call after authorizing returns 200.

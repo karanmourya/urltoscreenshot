@@ -1,8 +1,14 @@
-<h1 align="center">Pixforge</h1>
+<h1 align="center">urltoscreenshot</h1>
 
 <p align="center">
   Turn any URL into a screenshot, PDF, Markdown or metadata with one HTTP call.<br>
-  Self-hosted, a single Docker container, comfortable on 512&nbsp;MB of RAM.
+  Self-hosted, a single Docker container, comfortable on Render's free tier.
+</p>
+
+<p align="center">
+  <a href="https://render.com/deploy?repo=https://github.com/karanmourya/urltoscreenshot">
+    <img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render">
+  </a>
 </p>
 
 <p align="center">
@@ -16,6 +22,7 @@
 
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
+  <a href="#authentication">Authentication</a> ·
   <a href="#usage">Usage</a> ·
   <a href="#api-reference">API reference</a> ·
   <a href="#configuration">Configuration</a> ·
@@ -23,20 +30,20 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/linear-desktop.jpg" alt="linear.app captured by Pixforge at 1440x900" width="820">
+  <img src="docs/assets/linear-desktop.jpg" alt="linear.app captured at 1440x900" width="820">
 </p>
 
 ```bash
-curl -H "Authorization: Bearer $PIXFORGE_API_KEY" \
+curl -H "X-API-Key: $API_KEY" \
   "http://localhost:10000/v1/screenshots/image?url=https://github.com&full_page=true" -o shot.jpg
 ```
 
-Pixforge is a small FastAPI service wrapped around a headless Chromium. Use it
+urltoscreenshot is a small FastAPI service wrapped around a headless Chromium. Use it
 for link previews, Open Graph images, visual regression checks, archiving pages,
 or giving an AI agent a pair of eyes (and clean Markdown to read). It covers what
 the paid screenshot APIs do (full page, dark mode, device emulation, element
-shots, banner and ad removal, PDFs, batches, async jobs with signed webhooks) and
-you can run it on a free Render instance.
+shots, banner and ad removal, PDFs, batches, async jobs with signed webhooks) on
+your own server, behind your own API keys. It fits on a free Render instance.
 
 ## Features
 
@@ -50,13 +57,14 @@ you can run it on a free Render instance.
 - **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
 - **Batches** of up to 10 URLs in one request
 - **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256, with an optional Redis store so they survive restarts
+- **API-key auth** with as many keys as you like, sent as `Authorization: Bearer` or `X-API-Key`
 - **Rate limiting per key**, with `X-RateLimit-*` headers and `429 Retry-After`
 - **Uniform JSON errors**, with interactive Swagger docs at `/docs`
 - **Built for low memory**: one shared browser, an isolated context per request, fonts and media blocked
 
 ## Examples
 
-Every image here came straight out of Pixforge, unedited. Click one to open it
+Every image here came straight out of urltoscreenshot, unedited. Click one to open it
 full size.
 
 ### Desktop
@@ -158,8 +166,8 @@ long GitHub README at 1280&times;15027&nbsp;px:
 ```bash
 git clone https://github.com/karanmourya/urltoscreenshot.git
 cd urltoscreenshot
-docker build -t pixforge .
-docker run --rm -p 10000:10000 -e PIXFORGE_API_KEY=changeme pixforge
+docker build -t urltoscreenshot .
+docker run --rm -p 10000:10000 -e API_KEYS=changeme urltoscreenshot
 ```
 
 ### Without Docker
@@ -171,7 +179,7 @@ uv venv --python 3.12
 uv pip install -r requirements.txt
 uv run playwright install chromium chromium-headless-shell
 
-PIXFORGE_API_KEY=changeme uv run uvicorn app.main:app --port 10000
+API_KEYS=changeme uv run uvicorn app.main:app --port 10000
 ```
 
 The browser takes a few seconds to boot. Wait until the health check says it's
@@ -184,13 +192,63 @@ curl http://localhost:10000/healthz
 
 Then open <http://localhost:10000/docs> to try every endpoint in your browser.
 
+## Authentication
+
+Every `/v1` endpoint needs an API key. You choose the keys: put them in
+`API_KEYS`, separated by commas. Use one key per app or per person, so you can
+revoke one without breaking the others.
+
+```bash
+# Make a strong key
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+
+API_KEYS=key-for-my-blog,key-for-my-bot
+```
+
+Clients send a key in either header:
+
+```bash
+curl -H "Authorization: Bearer key-for-my-blog" "$B/v1/screenshots/image?url=https://example.com" -o shot.jpg
+curl -H "X-API-Key: key-for-my-blog"           "$B/v1/screenshots/image?url=https://example.com" -o shot.jpg
+```
+
+- Each key has its own rate limit (`RATE_LIMIT` requests per minute).
+- With no keys configured, every `/v1` call returns `401`. A forgotten setting
+  never leaves your server open.
+- `/healthz` and `/docs` are public.
+- On Render, the blueprint generates a random key on first deploy. Find it under
+  **Environment** → `API_KEYS`.
+
+**Try it in the browser.** Open `/docs`, click **Authorize**, paste a key, and
+every endpoint becomes callable from the page:
+
+<p align="center">
+  <img src="docs/assets/auth-docs.png" alt="Interactive docs with the Authorize button" width="820">
+</p>
+
+<p align="center">
+  <img src="docs/assets/auth-authorize.png" alt="Authorize dialog with an X-API-Key set" width="420">
+</p>
+
+<table>
+  <tr>
+    <th>No key: <code>401</code></th>
+    <th>With <code>X-API-Key</code>: <code>200</code></th>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/auth-401.png" alt="Request without a key returns 401 with a hint"></td>
+    <td><img src="docs/assets/auth-200.png" alt="Same request with X-API-Key returns 200"></td>
+  </tr>
+</table>
+
 ## Usage
 
-Every `/v1` endpoint needs `Authorization: Bearer <PIXFORGE_API_KEY>`.
+All examples below send the key with `X-API-Key`. `Authorization: Bearer` works
+the same way.
 
 ```bash
 B=http://localhost:10000
-K="Authorization: Bearer changeme"
+K="X-API-Key: changeme"
 
 # Screenshot to a file
 curl -H "$K" "$B/v1/screenshots/image?url=https://example.com" -o shot.jpg
@@ -216,7 +274,7 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/batch" \
 import os, requests
 
 BASE = "http://localhost:10000"
-HEADERS = {"Authorization": f"Bearer {os.environ['PIXFORGE_API_KEY']}"}
+HEADERS = {"X-API-Key": os.environ["API_KEY"]}
 
 r = requests.get(f"{BASE}/v1/screenshots/image",
                  params={"url": "https://example.com", "full_page": "true"},
@@ -237,7 +295,7 @@ url.searchParams.set("url", "https://example.com");
 url.searchParams.set("dark_mode", "true");
 
 const res = await fetch(url, {
-  headers: { Authorization: `Bearer ${process.env.PIXFORGE_API_KEY}` },
+  headers: { "X-API-Key": process.env.API_KEY },
 });
 if (!res.ok) throw new Error(await res.text());
 await writeFile("shot.jpg", Buffer.from(await res.arrayBuffer()));
@@ -268,8 +326,8 @@ curl -H "$K" "$B/v1/markdown?url=https://en.wikipedia.org/wiki/Screenshot&format
   "url": "https://github.com/karanmourya/urltoscreenshot",
   "final_url": "https://github.com/karanmourya/urltoscreenshot",
   "status": 200,
-  "title": "GitHub - karanmourya/urltoscreenshot: Pixforge: a self-hostable API ...",
-  "description": "Pixforge: a self-hostable API that turns URLs into screenshots and PDFs. ...",
+  "title": "GitHub - karanmourya/urltoscreenshot: Self-hostable API that turns URLs into ...",
+  "description": "Self-hostable API that turns URLs into screenshots, PDFs and Markdown. ...",
   "lang": "en",
   "theme_color": "#1e2327",
   "favicon": "https://github.githubassets.com/favicons/favicon.png",
@@ -295,16 +353,17 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/async/screenshot
   -d '{
         "url": "https://example.com",
         "options": { "full_page": true },
-        "webhook_url": "https://your-app.com/hooks/pixforge",
+        "webhook_url": "https://your-app.com/hooks/screenshot",
         "webhook_secret": "s3cret"
       }'
 # {"job_id":"…","access_token":"…","status":"pending","status_url":"/v1/jobs/…"}
 ```
 
 You can poll `GET /v1/jobs/{job_id}` with `Authorization: Bearer <access_token>`.
+The access token only works for that one job; it is not an API key.
 Your admin key works there too. Polling without a token returns `401`.
-Or you can wait: when the job finishes, Pixforge POSTs the result to
-`webhook_url` and signs it in the `X-Pixforge-Signature` header. Check the
+Or you can wait: when the job finishes, the result is POSTed to `webhook_url`
+and signed in the `X-Webhook-Signature` header. Check the
 signature before you trust the body:
 
 ```js
@@ -317,7 +376,7 @@ function isValid(rawBody, signature, secret) {
 ```
 
 Jobs expire after 24 hours. They live in memory unless you set
-`PIXFORGE_REDIS_URL`. With Redis, jobs survive restarts and any instance can
+`REDIS_URL`. With Redis, jobs survive restarts and any instance can
 answer a poll.
 
 ## API reference
@@ -400,18 +459,20 @@ Everything is set through environment variables (see [`app/config.py`](app/confi
 
 | Variable | Default | Description |
 |---|---|---|
-| `PIXFORGE_API_KEY` | – | Bearer key for every `/v1` route. **Set this.** |
-| `PIXFORGE_RATE_LIMIT` | `10` | Requests per minute, per key |
-| `PIXFORGE_CONCURRENCY` | `1` | How many captures run at once |
-| `PIXFORGE_WIDTH` / `PIXFORGE_HEIGHT` | `1280` / `720` | Default viewport |
-| `PIXFORGE_TYPE` | `jpeg` | Default image format |
-| `PIXFORGE_QUALITY` | `80` | Default JPEG quality |
-| `PIXFORGE_TIMEOUT_MS` | `10000` | Default navigation timeout |
-| `PIXFORGE_JOB_TTL` | `86400` | How long async jobs are kept, in seconds |
-| `PIXFORGE_REDIS_URL` | – | e.g. `redis://localhost:6379/0`. Store async jobs in Redis instead of memory. |
-| `PIXFORGE_RAPIDAPI_PROXY_SECRET` | – | Only accept traffic from RapidAPI ([details](docs/deployment.md#selling-it-on-rapidapi)) |
-| `PIXFORGE_DEBUG` | `false` | Include the real exception in `500` responses. Development only. |
-| `PIXFORGE_NAME` | `Pixforge` | Product name. Also sets the webhook header (`X-<name>-Signature`). |
+| `API_KEYS` | – | Comma-separated API keys. **Required**: with none, every `/v1` call gets `401`. |
+| `RATE_LIMIT` | `10` | Requests per minute, per key |
+| `CONCURRENCY` | `1` | How many captures run at once |
+| `DEFAULT_WIDTH` / `DEFAULT_HEIGHT` | `1280` / `720` | Default viewport |
+| `DEFAULT_TYPE` | `jpeg` | Default image format |
+| `DEFAULT_QUALITY` | `80` | Default JPEG quality |
+| `DEFAULT_TIMEOUT_MS` | `10000` | Default navigation timeout |
+| `JOB_TTL` | `86400` | How long async jobs are kept, in seconds |
+| `REDIS_URL` | – | e.g. `redis://localhost:6379/0`. Store async jobs in Redis instead of memory. |
+| `DEBUG` | `false` | Include the real exception in `500` responses. Development only. |
+
+> Upgrading from an older version? The old `PIXFORGE_*` names (`PIXFORGE_API_KEY`,
+> `PIXFORGE_RATE_LIMIT`…) still work and log a warning at startup. Rename them
+> whenever it suits you.
 
 **How much concurrency?** Chromium uses about 200&nbsp;MB, and each open page
 adds 30–60&nbsp;MB. Use `1` on 512&nbsp;MB, `3`–`4` on 2&nbsp;GB, and `5`–`8`
@@ -430,22 +491,23 @@ request ─▶ rate limiter ─▶ auth ─▶ FastAPI route
 ```
 
 - **One browser, many contexts.** Launching Chromium for every request costs
-  2–5&nbsp;s. Pixforge launches it once and gives each request a fresh context,
+  2–5&nbsp;s. The service launches it once and gives each request a fresh context,
   so no cookies or cache leak between requests.
-- **A semaphore caps the work.** Only `PIXFORGE_CONCURRENCY` captures run at a
+- **A semaphore caps the work.** Only `CONCURRENCY` captures run at a
   time, so a burst of traffic waits in line instead of running out of memory.
 - **Fonts and media are blocked.** It drops `<video>`, audio and webfont requests,
   so pages load noticeably faster. The trade-off: text renders in system fonts.
   Remove `font` from `BLOCKED_RESOURCE_TYPES` in `config.py` if you need exact
   typography.
 - **No database required.** By default async jobs live in memory and are lost on
-  restart. Point `PIXFORGE_REDIS_URL` at a Redis instance and they persist with
-  the same TTL. If Redis is unreachable at boot, Pixforge logs it and falls back
+  restart. Point `REDIS_URL` at a Redis instance and they persist with
+  the same TTL. If Redis is unreachable at boot, the service logs it and falls back
   to memory instead of refusing to start.
 
 ```
 app/
 ├── main.py        app factory, rate-limit middleware, startup/shutdown
+├── auth.py        API keys
 ├── routes.py      every endpoint plus auth
 ├── screenshot.py  open_page(), capture logic and device presets
 ├── extract.py     metadata, links and markdown extraction
@@ -459,28 +521,35 @@ app/
 
 ## Deploying
 
-The repo includes a [`render.yaml`](render.yaml) blueprint for the Render free
-tier, and the Dockerfile runs on any container host (Fly.io, Railway, Cloud Run,
-a VPS). See **[docs/deployment.md](docs/deployment.md)** for:
+Click the button, or in the Render dashboard go to **New → Blueprint** and pick
+your fork. [`render.yaml`](render.yaml) creates a free Docker web service with a
+generated API key.
 
-- deploying to Render in one click and keeping a free instance awake
-- putting it behind RapidAPI to sell access
-- picking rate limits that match your plans
+<a href="https://render.com/deploy?repo=https://github.com/karanmourya/urltoscreenshot">
+  <img src="https://render.com/images/deploy-to-render-button.svg" alt="Deploy to Render">
+</a>
+
+The Dockerfile runs on any container host (Fly.io, Railway, Cloud Run, a VPS).
+See **[docs/deployment.md](docs/deployment.md)** for:
+
+- Render setup and keeping a free instance awake
+- managing API keys (adding, rotating, revoking)
+- persisting async jobs with Redis
+- a production checklist
 
 ## Testing
 
-Start a local instance with the test key and RapidAPI secret, then run the
-feature suite against it:
+Start a local instance with two test keys, then run the feature suite against
+it:
 
 ```bash
-PIXFORGE_API_KEY=localkey PIXFORGE_RAPIDAPI_PROXY_SECRET=testsecret \
-  uv run uvicorn app.main:app --port 10000
+API_KEYS=localkey,secondkey uv run uvicorn app.main:app --port 10000
 
-bash test_features.sh       # 36 checks: auth, formats, devices, batch, async, selectors,
+bash test_features.sh       # 39 checks: auth, formats, devices, batch, async, selectors,
                             # cleanup, metadata, links, markdown, errors, rate limit
 ```
 
-Set `B`, `API_KEY`, `RAPID_SECRET` or `PY` to point it at something else.
+Set `B`, `API_KEY`, `API_KEY2` or `PY` to point it at something else.
 
 [`TEST_REPORT.md`](TEST_REPORT.md) has the results of the last run.
 
