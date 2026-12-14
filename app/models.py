@@ -86,3 +86,18 @@ class AsyncRequest(BaseModel):
         if not (v.startswith("http://") or v.startswith("https://")):
             raise ValueError("url must be a valid http(s) URL")
         return v
+
+
+class DiffRequest(BaseModel):
+    before: str = Field(..., description="URL to capture now, or a capture_id / share link from earlier")
+    after: str = Field(..., description="URL to capture now, or a capture_id / share link from earlier")
+    options: dict[str, Any] = Field(default_factory=dict,
+                                    description="Screenshot options applied to both URLs (width, full_page, hide_banners…)")
+    threshold: int = Field(40, ge=0, le=255,
+                           description="Per-channel difference (0-255) a pixel needs to count as changed")
+
+    def capture_opts(self) -> dict[str, Any]:
+        opts = ScreenshotOptions(url="https://placeholder.invalid", **self.options).to_opts()
+        opts.pop("url")
+        opts.pop("type", None)
+        return opts

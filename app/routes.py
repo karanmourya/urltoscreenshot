@@ -12,8 +12,8 @@ from fastapi.responses import JSONResponse
 
 from fastapi import HTTPException
 
-from app import auth, browser as browser_mod, captures, config, errors, extract, jobs, screenshot
-from app.models import AsyncRequest, BatchRequest, ScreenshotOptions
+from app import auth, browser as browser_mod, captures, config, diff, errors, extract, jobs, screenshot
+from app.models import AsyncRequest, BatchRequest, DiffRequest, ScreenshotOptions
 
 logger = logging.getLogger("urltoscreenshot.routes")
 
@@ -323,6 +323,26 @@ async def markdown_route(
     return result
 
 
+@router.post("/v1/diff")
+async def diff_route(req: DiffRequest, request: Request, _auth: str = Depends(require_auth)):
+    """Compare two pages, or a page against an earlier capture.
+
+    Returns how much changed, the changed regions, and share links to the
+    before, after and marked-up diff images."""
+    if not browser_mod.is_ready():
+        return errors.unavailable()
+    try:
+        result = await diff.run(req.before, req.after, req.capture_opts(),
+                                req.threshold, request)
+    except ValueError as e:
+        return errors.bad_request(str(e), {"param": "before/after/options", "reason": str(e)})
+    except Exception as e:
+        logger.exception("diff failed")
+        detail = {"error": str(e)} if config.DEBUG else None
+        return errors.server_error(details=detail)
+    return JSONResponse(result)
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -365,6 +385,7 @@ async def root():
             "GET /v1/metadata",
             "GET /v1/links",
             "GET /v1/markdown",
+            "POST /v1/diff",
             "GET /c/{capture_id} (public share links)",
         ],
     })

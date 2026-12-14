@@ -72,6 +72,7 @@ your own server, behind your own API keys. It fits on a free Render instance.
 - **Element screenshots**: pass a CSS `selector` and get just that element
 - **Clean captures**: `hide_banners` removes cookie and consent pop-ups, `block_ads` blocks ad networks
 - **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
+- **Visual diff**: compare two URLs, or a page now against an earlier capture, and get the percent changed, the changed regions and a marked-up image
 - **Share links**: add `share=true` and get a public URL for the capture, ready for a PR, an issue or a chat
 - **Batches** of up to 10 URLs in one request
 - **Async jobs** you can poll, or get delivered to a webhook signed with HMAC-SHA256, with an optional Redis store so they survive restarts
@@ -531,6 +532,57 @@ curl -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true"
   they go to Redis and survive restarts.
 - Links use `PUBLIC_URL` as their host. On Render this is filled in for you.
 
+### Visual diff
+
+`POST /v1/diff` compares two pages and tells you what changed. Each side can be
+a URL, captured now, or a `capture_id` or share link from earlier. So you can
+check a preview deploy against production, or a page today against yesterday.
+
+```bash
+curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" -d '{
+  "before": "https://example.com",
+  "after":  "https://staging.example.com",
+  "options": { "width": 1280, "full_page": true, "hide_banners": true }
+}'
+```
+
+```json
+{
+  "changed": true,
+  "changed_percent": 2.418,
+  "size_changed": false,
+  "regions": [ { "x": 496, "y": 288, "width": 48, "height": 32 } ],
+  "before": { "source": "https://example.com", "captured": "now", "share_url": "…/c/….png" },
+  "after":  { "source": "https://staging.example.com", "captured": "now", "share_url": "…/c/….png" },
+  "diff":   { "share_url": "…/c/….jpg" }
+}
+```
+
+The `diff` image is the "after" page, faded, with every changed pixel in red
+and a box around each changed region. All three images come back as
+[share links](#share-links), ready for a pull request.
+
+To watch a page over time, save a capture with `share=true`, keep its
+`capture_id`, and later diff it against the live URL:
+
+```bash
+curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" \
+  -d '{"before": "1LZ-zy09tT8R8GC3qDBFrA", "after": "https://example.com/pricing"}'
+```
+
+- `options` takes the same fields as the screenshot endpoints and applies them
+  to both URLs. Pages are captured as PNG, since JPEG artifacts would look like
+  changes.
+- `threshold` (0–255, default `40`) sets how different a pixel must be to
+  count. The default ignores anti-aliasing and JPEG noise, even when comparing
+  an old JPEG capture with a fresh PNG, but still catches a single changed
+  word.
+- Pages of different heights are padded with white and `size_changed` is
+  `true`. Very tall pages are compared up to 1280&times;10000 pixels (or the same
+  area at other widths) and `truncated` is `true`.
+- Animated content (carousels, videos, timestamps) shows up as changes. Use
+  `delay`, `hide_banners` or `block_ads` to make captures more stable.
+
 ## API reference
 
 | Method | Path | Returns |
@@ -541,6 +593,7 @@ curl -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true"
 | `POST` | `/v1/batch` | `{ total, successful, failed, results[] }` |
 | `POST` | `/v1/async/screenshots/image` | `202` with `job_id` and `access_token` |
 | `GET` | `/v1/jobs/{job_id}` | Job status and result |
+| `POST` | `/v1/diff` | `{ changed, changed_percent, regions[], before, after, diff }` with share links |
 | `GET` | `/v1/devices` | Names you can pass to `emulate_device` |
 | `GET` | `/v1/metadata` | Title, description, canonical, Open Graph, Twitter, icons, favicon |
 | `GET` | `/v1/links` | `{ count, totals, links[] }` with `href`, `text`, `type`, `nofollow` |

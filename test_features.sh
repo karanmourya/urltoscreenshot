@@ -144,6 +144,19 @@ HURL=$(curl -s -D - -o /dev/null -H "$K" "$B/v1/pdf?url=https://example.com&shar
 check "pdf share=true sets X-Share-URL" "200 application/pdf" "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "$HURL")"
 check "unknown capture id -> 404" 404 "$(code "$B/c/AAAAAAAAAAAAAAAAAAAAAA.jpg")"
 
+echo "=== DIFF ==="
+JH=(-H "$K" -H "Content-Type: application/json")
+dj(){ $PY -c "import sys,json;d=json.load(sys.stdin);print($1)"; }
+D1=$(curl -s "${JH[@]}" -X POST "$B/v1/diff" -d '{"before":"https://example.com","after":"https://example.com"}')
+check "diff: same page -> unchanged" "False 0.0" "$(echo "$D1" | dj "d['changed'], d['changed_percent']" | tr -d '(),')"
+D2=$(curl -s "${JH[@]}" -X POST "$B/v1/diff" -d '{"before":"https://example.com","after":"https://www.iana.org/help/example-domains"}')
+check "diff: different pages -> changed + regions" "True True" "$(echo "$D2" | dj "d['changed'], len(d['regions'])>0" | tr -d '(),')"
+check "diff: marked-up image link opens" 200 "$(code "$(echo "$D2" | dj "d['diff']['share_url']")")"
+OLD=$(curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true" | dj "d['capture_id']")
+D3=$(curl -s "${JH[@]}" -X POST "$B/v1/diff" -d "{\"before\":\"$OLD\",\"after\":\"https://example.com\"}")
+check "diff: earlier JPEG capture vs now -> no false change" "stored False" "$(echo "$D3" | dj "d['before']['captured'], d['changed']" | tr -d "(),'")"
+check "diff: unknown capture id -> 400" 400 "$(code "${JH[@]}" -X POST "$B/v1/diff" -d '{"before":"AAAAAAAAAAAAAAAAAAAAAA","after":"https://example.com"}')"
+
 echo "=== RATE LIMIT (10/min) ==="
 N=0; for i in $(seq 1 13); do C=$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices"); [ "$C" = "429" ] && N=$((N+1)); done
 check "rate limit blocks after 10" 3 "$N" "429s=$N (expect>=1)"
