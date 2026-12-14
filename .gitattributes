@@ -1,0 +1,4 @@
+# Shell scripts must keep LF endings, even in Windows checkouts, or bash fails
+# with "$'\r': command not found".
+*.sh text eol=lf
+.env.example text eol=lf

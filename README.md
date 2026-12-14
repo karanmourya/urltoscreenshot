@@ -21,6 +21,7 @@
 </p>
 
 <p align="center">
+  <a href="#for-ai-agents">For AI agents</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#authentication">Authentication</a> ·
   <a href="#usage">Usage</a> ·
@@ -61,6 +62,114 @@ your own server, behind your own API keys. It fits on a free Render instance.
 - **Rate limiting per key**, with `X-RateLimit-*` headers and `429 Retry-After`
 - **Uniform JSON errors**, with interactive Swagger docs at `/docs`
 - **Built for low memory**: one shared browser, an isolated context per request, fonts and media blocked
+
+## For AI agents
+
+This repo is set up so a coding agent (Claude Code, Codex, Cursor, Copilot,
+Gemini CLI, Aider…) can install and run it without help.
+
+### Paste this into your coding agent
+
+```text
+Set up the urltoscreenshot API on this machine:
+https://github.com/karanmourya/urltoscreenshot
+
+Clone it, then follow the "Agent setup instructions" section of its README
+exactly. Start the server in the background, run the smoke test, and when it
+passes tell me the local URL, the docs URL and the API key from .env.
+```
+
+Once it's running, you can ask the agent things like:
+
+```text
+Using my urltoscreenshot server (URL and API key are in its .env), take a
+full-page screenshot of https://example.com with cookie banners hidden and
+save it as example.png.
+```
+
+```text
+Using my urltoscreenshot server, get https://en.wikipedia.org/wiki/Screenshot
+as Markdown and summarise it.
+```
+
+### Agent setup instructions
+
+> **For the agent.** Run each step and check its result before going on. All
+> commands are non-interactive and safe to re-run. Use a bash shell; on
+> Windows use Git Bash or WSL.
+
+**1. Prerequisites.** Check `git --version`, `uv --version` and `curl --version`.
+If `uv` is missing, install it:
+`curl -LsSf https://astral.sh/uv/install.sh | sh` (macOS/Linux) or
+`powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"`
+(Windows), then open a new shell. You don't need a system Python: uv fetches
+Python 3.12.
+
+**2. Clone and set up.**
+
+```bash
+git clone https://github.com/karanmourya/urltoscreenshot.git
+cd urltoscreenshot
+bash scripts/setup.sh
+```
+
+This creates `.venv` (Python 3.12), installs dependencies, downloads Chromium
+(about 150&nbsp;MB, the slowest step) and writes `.env` with a random API key.
+It ends with `Setup complete.`
+
+**3. Start the server in the background.** It keeps running in the foreground,
+so start it as a background process or in its own terminal:
+
+```bash
+bash scripts/start.sh            # http://127.0.0.1:10000, set PORT=... to change
+```
+
+**4. Verify.**
+
+```bash
+bash scripts/smoke.sh            # waits for Chromium, then checks auth, a screenshot and metadata
+```
+
+Success ends with `All good.` and exit code 0. If it fails, read the server's
+output and see *Troubleshooting* below.
+
+**5. Report back to the user:** the base URL (`http://127.0.0.1:10000`), the
+interactive docs (`http://127.0.0.1:10000/docs`), and the key, from `API_KEYS`
+in `.env`.
+
+**Using the API.** Every `/v1` call needs the header `X-API-Key: <key>`.
+
+```bash
+KEY=$(grep '^API_KEYS=' .env | cut -d= -f2 | cut -d, -f1)
+B=http://127.0.0.1:10000
+
+curl -H "X-API-Key: $KEY" "$B/v1/screenshots/image?url=https://example.com&full_page=true" -o shot.jpg
+curl -H "X-API-Key: $KEY" "$B/v1/screenshots/image?url=https://example.com&hide_banners=true&block_ads=true" -o clean.jpg
+curl -H "X-API-Key: $KEY" "$B/v1/screenshots/image?url=https://example.com&emulate_device=iPhone%2015%20Pro" -o phone.jpg
+curl -H "X-API-Key: $KEY" "$B/v1/pdf?url=https://example.com" -o page.pdf
+curl -H "X-API-Key: $KEY" "$B/v1/markdown?url=https://example.com&format=text"
+curl -H "X-API-Key: $KEY" "$B/v1/metadata?url=https://example.com"
+curl -H "X-API-Key: $KEY" "$B/v1/links?url=https://example.com"
+```
+
+All parameters are in the [API reference](#api-reference), and you can try them
+at `/docs`. URL-encode parameter values: a space is `%20`.
+
+**Troubleshooting**
+
+| Symptom | Fix |
+|---|---|
+| `uv: command not found` right after installing it | Open a new shell, or add `~/.local/bin` (Windows: `%USERPROFILE%\.local\bin`) to `PATH`. |
+| Chromium fails to launch on Linux: missing `libnss3`, `libatk`… | `sudo .venv/bin/playwright install-deps chromium`, or run the Docker image instead (see Quick start). |
+| `NotImplementedError` at startup on Windows | Don't add `--reload` to uvicorn. Use `scripts/start.sh` as is. |
+| Port 10000 already in use | `PORT=10001 bash scripts/start.sh`, then `PORT=10001 bash scripts/smoke.sh`. |
+| `401` on every call | The header must be `X-API-Key: <key>` with a key from `API_KEYS` in `.env`. Restart the server after editing `.env`. |
+| `503` | Chromium is still starting. Wait a few seconds and retry. |
+| `500` with a timeout on one site | Slow or ad-heavy page. Add `block_ads=true`, or `wait_until=load&timeout=30000`. |
+
+**Changing the code?** Run `API_KEYS=localkey,secondkey RATE_LIMIT=1000 bash scripts/start.sh`,
+then `bash test_features.sh` against it (see [Testing](#testing)). Never commit
+`.env`.
 
 ## Examples
 
@@ -172,7 +281,15 @@ docker run --rm -p 10000:10000 -e API_KEYS=changeme urltoscreenshot
 
 ### Without Docker
 
-You need Python 3.11 or 3.12 and [uv](https://docs.astral.sh/uv/).
+You need [uv](https://docs.astral.sh/uv/). The scripts do the rest:
+
+```bash
+bash scripts/setup.sh    # venv, deps, Chromium, .env with a new API key
+bash scripts/start.sh    # serves on http://127.0.0.1:10000
+bash scripts/smoke.sh    # in another terminal: checks it all works
+```
+
+Or by hand, with Python 3.11 or 3.12:
 
 ```bash
 uv venv --python 3.12
