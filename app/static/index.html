@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>urltoscreenshot</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #fff; --text: #16181d; --muted: #5d6472; --line: #e2e5ea;
+    --accent: #2f6fed; --accent-text: #fff; --danger: #c62f2f; --ok: #1d8a4e;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --panel: #171a20; --text: #e7e9ee; --muted: #9aa1ad; --line: #2a2f38;
+            --accent: #5b8cff; --danger: #ff6b6b; --ok: #3ccf7f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); }
+  a { color: var(--accent); }
+  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+           padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
+  header nav { display: flex; gap: 14px; font-size: 14px; }
+  .key { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  .key input { width: 230px; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px; }
+  input, select, button, textarea { font: inherit; color: inherit; }
+  input[type=text], input[type=url], input[type=password], input[type=number], select {
+    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .invalid { border-color: var(--danger) !important; }
+  button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
+           padding: 8px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text);
+                   font-weight: 600; padding: 10px 20px; }
+  button:disabled { opacity: .6; cursor: wait; }
+  .tabs { display: flex; gap: 4px; margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { border-radius: 999px; padding: 6px 16px; white-space: nowrap; flex: none; }
+  .tabs button[aria-selected=true] { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .grow { flex: 1 1 320px; }
+  .options { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; font-size: 14px; color: var(--muted); }
+  .options label { display: flex; align-items: center; gap: 6px; }
+  .options input[type=number] { width: 82px; padding: 5px 8px; }
+  .options select, .options input[list] { padding: 5px 8px; }
+  .hidden { display: none !important; }
+  #status { margin: 16px 0 0; min-height: 22px; color: var(--muted); font-size: 14px; }
+  #status.error { color: var(--danger); }
+  #result { margin-top: 12px; }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
+  .actions a, .actions button { font-size: 14px; text-decoration: none; border: 1px solid var(--line);
+                                border-radius: 8px; padding: 6px 12px; background: var(--panel); color: var(--text); }
+  .shot { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
+  .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stat b { display: block; font-size: 26px; letter-spacing: -.02em; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .pair figure { margin: 0; } .pair figcaption { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line);
+        border-radius: 8px; padding: 14px; max-height: 560px; overflow: auto; font: 13px/1.55 var(--mono); }
+  iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px; }
+  @media (max-width: 640px) { main { padding: 16px; } .tabs button { padding: 6px 12px; font-size: 14px; }
+    #go { width: 100%; } .pair { grid-template-columns: 1fr; } .key { margin-left: 0; width: 100%; } .key input { flex: 1; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>urltoscreenshot</h1>
+  <nav>
+    <a href="/docs">API docs</a>
+    <a href="https://github.com/karanmourya/urltoscreenshot" rel="noopener">GitHub</a>
+  </nav>
+  <div class="key">
+    <label for="key">API key</label>
+    <input id="key" type="password" autocomplete="off" placeholder="from API_KEYS">
+    <button id="toggle-key" type="button" title="Show or hide the key">Show</button>
+  </div>
+</header>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="shot" aria-selected="true">Screenshot</button>
+    <button role="tab" data-tab="read" aria-selected="false">Read as Markdown</button>
+    <button role="tab" data-tab="diff" aria-selected="false">Compare</button>
+    <button role="tab" data-tab="pdf" aria-selected="false">PDF</button>
+  </div>
+
+  <form id="form" class="card" novalidate>
+    <div class="row">
+      <input id="url" class="grow" type="text" inputmode="url" autocomplete="url" spellcheck="false" placeholder="https://example.com" aria-label="URL">
+      <input id="url2" class="grow hidden" type="text" placeholder="After: URL, or a capture ID / share link from earlier" aria-label="Second URL">
+      <button id="go" class="primary" type="submit">Capture</button>
+    </div>
+    <div class="options">
+      <label data-for="shot diff"><input id="full_page" type="checkbox"> Full page</label>
+      <label data-for="shot"><input id="dark_mode" type="checkbox"> Dark mode</label>
+      <label data-for="shot diff pdf"><input id="hide_banners" type="checkbox" checked> Hide cookie banners</label>
+      <label data-for="shot diff pdf read"><input id="block_ads" type="checkbox" checked> Block ads</label>
+      <label data-for="read"><input id="main_only" type="checkbox" checked> Main content only</label>
+      <label data-for="shot diff">Width <input id="width" type="number" min="200" max="3840" value="1280"></label>
+      <label data-for="shot diff">Height <input id="height" type="number" min="200" max="2160" value="800"></label>
+      <label data-for="shot diff">Device <input id="device" type="text" list="devices" placeholder="none" style="width:170px"></label>
+      <label data-for="shot">Format <select id="type"><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
+      <label data-for="shot diff">Delay ms <input id="delay" type="number" min="0" max="15000" step="500" value="0"></label>
+      <label data-for="pdf">Paper <select id="format"><option>A4</option><option>Letter</option><option>Legal</option><option>A3</option></select></label>
+      <label data-for="pdf"><input id="landscape" type="checkbox"> Landscape</label>
+    </div>
+    <datalist id="devices"></datalist>
+  </form>
+
+  <p id="status" role="status" aria-live="polite"></p>
+  <section id="result"><p class="empty">Enter a URL and press Capture.</p></section>
+</main>
+
+<footer>Captures are shared through links that anyone with the link can open, for 24 hours.</footer>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const keyInput = $("key");
+  let tab = "shot";
+
+  keyInput.value = localStorage.getItem("uts_key") || "";
+  keyInput.addEventListener("change", () => {
+    localStorage.setItem("uts_key", keyInput.value.trim());
+    keyInput.classList.remove("invalid");
+    loadDevices();
+  });
+  $("toggle-key").onclick = () => {
+    const show = keyInput.type === "password";
+    keyInput.type = show ? "text" : "password";
+    $("toggle-key").textContent = show ? "Hide" : "Show";
+  };
+
+  const labels = { shot: "Capture", read: "Read", diff: "Compare", pdf: "Make PDF" };
+  function setTab(name) {
+    tab = name;
+    document.querySelectorAll("[role=tab]").forEach(b => b.setAttribute("aria-selected", b.dataset.tab === name));
+    document.querySelectorAll(".options [data-for]").forEach(l =>
+      l.classList.toggle("hidden", !l.dataset.for.split(" ").includes(name)));
+    $("url2").classList.toggle("hidden", name !== "diff");
+    $("url").placeholder = name === "diff" ? "Before: URL, or a capture ID / share link" : "https://example.com";
+    $("go").textContent = labels[name];
+  }
+  document.querySelectorAll("[role=tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+  setTab("shot");
+
+  function headers(json) {
+    const h = { "X-API-Key": keyInput.value.trim() };
+    if (json) h["Content-Type"] = "application/json";
+    return h;
+  }
+
+  async function loadDevices() {
+    if (!keyInput.value.trim()) return;
+    try {
+      const r = await fetch("/v1/devices", { headers: headers() });
+      if (!r.ok) return;
+      const list = $("devices"); list.replaceChildren();
+      for (const name of (await r.json()).devices) {
+        const o = document.createElement("option"); o.value = name; list.append(o);
+      }
+    } catch {}
+  }
+  loadDevices();
+
+  function el(tag, props = {}, ...kids) {
+    const e = Object.assign(document.createElement(tag), props);
+    e.append(...kids.filter(k => k != null));
+    return e;
+  }
+  function linkButton(text, href, download) {
+    const a = el("a", { textContent: text, href, target: "_blank", rel: "noopener" });
+    if (download) a.download = download;
+    return a;
+  }
+  function copyButton(text, value) {
+    const b = el("button", { type: "button", textContent: text });
+    b.onclick = async () => { await navigator.clipboard.writeText(value); b.textContent = "Copied"; setTimeout(() => b.textContent = text, 1200); };
+    return b;
+  }
+  function slug(url) {
+    try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "page"; }
+  }
+
+  async function fail(r) {
+    let msg = `Request failed (${r.status})`;
+    try {
+      const j = await r.json();
+      msg = j.message || msg;
+      if (j.details && j.details.hint) msg += " " + j.details.hint;
+    } catch {}
+    if (r.status === 401) { keyInput.classList.add("invalid"); keyInput.focus(); }
+    throw new Error(msg);
+  }
+
+  function shotParams() {
+    const p = new URLSearchParams({ timeout: "30000" });
+    for (const id of ["full_page", "dark_mode", "hide_banners", "block_ads"]) if ($(id).checked) p.set(id, "true");
+    for (const id of ["width", "height", "delay"]) if ($(id).value) p.set(id, $(id).value);
+    if ($("device").value.trim()) p.set("emulate_device", $("device").value.trim());
+    return p;
+  }
+
+  const runners = {
+    async shot(url) {
+      const p = shotParams(); p.set("url", url); p.set("share", "true"); p.set("type", $("type").value);
+      const r = await fetch("/v1/screenshots/json?" + p, { headers: headers() });
+      if (!r.ok) await fail(r);
+      const d = await r.json();
+      const src = `data:${d.media_type};base64,${d.image}`;
+      const ext = d.media_type === "image/png" ? "png" : "jpg";
+      return [
+        el("div", { className: "actions" },
+          linkButton("Download", src, `${slug(url)}.${ext}`),
+          linkButton("Open share link", d.share_url),
+          copyButton("Copy share link", d.share_url),
+          copyButton("Copy capture ID", d.capture_id)),
+        el("img", { className: "shot", src, alt: `Screenshot of ${url}` }),
+      ];
+    },
+
+    async read(url) {
+      const p = new URLSearchParams({ url, timeout: "30000", main_only: $("main_only").checked, block_ads: $("block_ads").checked });
+      const r = await fetch("/v1/markdown?" + p, { headers: headers() });
+      if (!r.ok) await fail(r);
+      const d = await r.json();
+      const blob = URL.createObjectURL(new Blob([d.markdown], { type: "text/markdown" }));
+      return [
+        el("h2", { textContent: d.title || url, style: "margin:0 0 4px;font-size:20px" }),
+        el("p", { textContent: `${d.word_count} words`, style: "margin:0;color:var(--muted)" }),
+        el("div", { className: "actions" }, copyButton("Copy Markdown", d.markdown), linkButton("Download .md", blob, `${slug(url)}.md`)),
+        el("pre", { textContent: d.markdown }),
+      ];
+    },
+
+    async diff(before) {
+      const after = $("url2").value.trim();
+      if (!after) { $("url2").focus(); throw new Error("Enter what to compare against in the second box."); }
+      const options = Object.fromEntries(shotParams());
+      for (const k of ["full_page", "dark_mode", "hide_banners", "block_ads"]) if (k in options) options[k] = true;
+      for (const k of ["width", "height", "delay", "timeout"]) if (k in options) options[k] = Number(options[k]);
+      const r = await fetch("/v1/diff", { method: "POST", headers: headers(true),
+        body: JSON.stringify({ before, after, options }) });
+      if (!r.ok) await fail(r);
+      const d = await r.json();
+      const stat = (value, label, color) => el("div", { className: "stat" },
+        el("b", { textContent: value, style: color ? `color:${color}` : "" }), el("span", { textContent: label }));
+      return [
+        el("div", { className: "stats" },
+          stat(d.changed ? "Changed" : "No change", "result", d.changed ? "var(--danger)" : "var(--ok)"),
+          stat(`${d.changed_percent}%`, "of pixels differ"),
+          stat(String(d.regions.length), "changed regions"),
+          d.size_changed ? stat("Yes", "page size changed") : null),
+        el("div", { className: "actions" },
+          linkButton("Open diff image", d.diff.share_url),
+          copyButton("Copy diff link", d.diff.share_url),
+          copyButton("Copy as Markdown", `**${d.changed_percent}% changed**\n\n| Before | After | Diff |\n|---|---|---|\n| ![](${d.before.share_url}) | ![](${d.after.share_url}) | ![](${d.diff.share_url}) |`)),
+        el("img", { className: "shot", src: d.diff.share_url, alt: "Diff: changes marked in red" }),
+        el("div", { className: "pair" },
+          el("figure", {}, el("figcaption", { textContent: "Before · " + d.before.source }),
+             el("img", { className: "shot", src: d.before.share_url, alt: "Before" })),
+          el("figure", {}, el("figcaption", { textContent: "After · " + d.after.source }),
+             el("img", { className: "shot", src: d.after.share_url, alt: "After" }))),
+      ];
+    },
+
+    async pdf(url) {
+      const p = new URLSearchParams({ url, timeout: "30000", share: "true", format: $("format").value,
+        landscape: $("landscape").checked, hide_banners: $("hide_banners").checked, block_ads: $("block_ads").checked });
+      const r = await fetch("/v1/pdf?" + p, { headers: headers() });
+      if (!r.ok) await fail(r);
+      const share = r.headers.get("X-Share-URL");
+      const blob = URL.createObjectURL(await r.blob());
+      return [
+        el("div", { className: "actions" },
+          linkButton("Download PDF", blob, `${slug(url)}.pdf`),
+          share ? linkButton("Open share link", share) : null,
+          share ? copyButton("Copy share link", share) : null),
+        el("iframe", { src: blob, title: "PDF preview" }),
+      ];
+    },
+  };
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const status = $("status"), result = $("result"), go = $("go");
+    let url = $("url").value.trim();
+    if (!url) { $("url").focus(); status.className = "error"; status.textContent = "Enter a URL."; return; }
+    if (!keyInput.value.trim()) { keyInput.classList.add("invalid"); keyInput.focus(); status.className = "error"; status.textContent = "Enter an API key first."; return; }
+    if (tab !== "diff" && url && !/^https?:\/\//i.test(url)) { url = "https://" + url; $("url").value = url; }
+    go.disabled = true; status.className = "";
+    const started = Date.now();
+    const tick = setInterval(() => status.textContent = `Loading the page in Chromium… ${Math.round((Date.now() - started) / 1000)}s`, 250);
+    try {
+      const nodes = await runners[tab](url);
+      result.replaceChildren(...nodes);
+      status.textContent = `Done in ${((Date.now() - started) / 1000).toFixed(1)}s`;
+    } catch (err) {
+      status.className = "error";
+      status.textContent = err.message || String(err);
+    } finally {
+      clearInterval(tick); go.disabled = false;
+    }
+  });
+})();
+</script>
+</body>
+</html>

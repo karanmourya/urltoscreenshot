@@ -5,10 +5,11 @@ import hmac
 import json
 import logging
 import time
+from pathlib import Path
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request, Response, Security
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from fastapi import HTTPException
@@ -380,11 +381,19 @@ async def healthz():
                          "capture_store": captures.store_name()})
 
 
-@router.get("/")
-async def root():
+_UI = Path(__file__).parent / "static" / "index.html"
+
+
+@router.get("/", include_in_schema=False)
+async def root(request: Request):
+    # Browsers get the web interface; API clients get a JSON index.
+    if "text/html" in request.headers.get("accept", ""):
+        return FileResponse(_UI, media_type="text/html")
     return JSONResponse({
         "name": "urltoscreenshot",
         "docs": "/docs",
+        "ui": "/ (open in a browser)",
+        "mcp": "/mcp",
         "endpoints": [
             "GET /v1/screenshots/image",
             "GET /v1/screenshots/json",

@@ -22,6 +22,7 @@
 </p>
 
 <p align="center">
+  <a href="#web-interface">Web interface</a> ·
   <a href="#for-ai-agents">For AI agents</a> ·
   <a href="#quick-start">Quick start</a> ·
   <a href="#authentication">Authentication</a> ·
@@ -74,6 +75,7 @@ your own server, behind your own API keys. It fits on a free Render instance.
 - **Element screenshots**: pass a CSS `selector` and get just that element
 - **Clean captures**: `hide_banners` removes cookie and consent pop-ups, `block_ads` blocks ad networks
 - **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
+- **Web interface** at `/`: screenshot, read, compare and print pages from the browser, no code needed
 - **MCP server** at `/mcp`: screenshots, page reading, diffs and PDFs as tools for Claude, Cursor, VS Code or any MCP client
 - **Visual diff**: compare two URLs, or a page now against an earlier capture, and get the percent changed, the changed regions and a marked-up image
 - **Share links**: add `share=true` and get a public URL for the capture, ready for a PR, an issue or a chat
@@ -175,6 +177,34 @@ sites with a dark theme render it.
 capture of a long GitHub README (1280&times;15027&nbsp;px) is too tall to show
 here; open it from the repo at
 [`docs/assets/example-full-page.jpg`](docs/assets/example-full-page.jpg).
+
+## Web interface
+
+Open your deployment in a browser (`https://<your-service>.onrender.com`, or
+`http://127.0.0.1:10000` locally), paste an API key once, and use it without
+writing any code.
+
+<p align="center">
+  <img src="docs/assets/ui-screenshot.png" alt="Web interface: screenshot tab with linear.app captured" width="820">
+</p>
+
+- **Screenshot**: full page, dark mode, any of the 133 devices, banners and ads
+  removed. Download the image, or copy a share link or capture ID.
+- **Read as Markdown**: the page's main content, ready to copy or download as `.md`.
+- **Compare**: two URLs, or a capture ID from earlier against a URL. Shows how
+  much changed, the marked-up diff and both captures, plus a "Copy as
+  Markdown" button that gives you a before/after/diff table for a pull request.
+- **PDF**: preview and download, in A4, Letter, Legal or A3.
+
+<p align="center">
+  <img src="docs/assets/ui-compare.png" alt="Web interface: compare tab showing 7.5% changed with changes marked in red" width="820">
+</p>
+
+The page is plain HTML and JavaScript calling the same API, so it needs nothing
+extra to deploy. The key stays in your browser (local storage); every request
+still needs it. API clients that request `/` without asking for HTML still get
+the JSON index. It follows your system's light or dark theme and works on a
+phone.
 
 ## For AI agents
 
