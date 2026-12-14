@@ -78,3 +78,62 @@ async def get_metadata(browser: Browser, opts: dict) -> dict[str, Any]:
     async with open_page(browser, opts, blocked_types=EXTRACT_BLOCKED_TYPES) as (page, response):
         data = await page.evaluate(_METADATA_JS)
         return {**_page_info(opts, page, response), **data}
+
+
+# Every <a href>, resolved to absolute URLs and de-duplicated (fragments are
+# ignored, so /page#a and /page#b are one link). Same-page "#..." anchors and
+# javascript: links are skipped. www. is ignored when deciding internal/external.
+_LINKS_JS = r"""
+() => {
+  const bare = (h) => h.replace(/^www\./, '');
+  const here = bare(location.hostname);
+  const seen = new Map();
+  for (const a of document.querySelectorAll('a[href]')) {
+    const raw = (a.getAttribute('href') || '').trim();
+    if (!raw || raw.startsWith('#')) continue;
+    let u;
+    try { u = new URL(raw, document.baseURI); } catch { continue; }
+    if (u.protocol === 'javascript:') continue;
+    u.hash = '';
+    const href = u.href;
+    let type = 'other';
+    if (u.protocol === 'mailto:') type = 'email';
+    else if (u.protocol === 'tel:') type = 'phone';
+    else if (u.protocol === 'http:' || u.protocol === 'https:') {
+      type = bare(u.hostname) === here ? 'internal' : 'external';
+    }
+    const text = (a.innerText || a.getAttribute('aria-label') || a.getAttribute('title')
+                  || a.querySelector('img[alt]')?.getAttribute('alt') || '')
+                  .replace(/\s+/g, ' ').trim().slice(0, 300);
+    const prev = seen.get(href);
+    if (prev) {
+      prev.occurrences++;
+      if (!prev.text && text) prev.text = text;
+      continue;
+    }
+    const rel = (a.getAttribute('rel') || '').toLowerCase();
+    seen.set(href, {
+      href, text: text || null, type,
+      nofollow: /\bnofollow\b/.test(rel),
+      occurrences: 1,
+    });
+  }
+  return [...seen.values()];
+}
+"""
+
+LINK_SCOPES = ("all", "internal", "external")
+
+
+async def get_links(browser: Browser, opts: dict, scope: str = "all") -> dict[str, Any]:
+    if scope not in LINK_SCOPES:
+        raise ValueError("scope must be all|internal|external")
+    async with open_page(browser, opts, blocked_types=EXTRACT_BLOCKED_TYPES) as (page, response):
+        links = await page.evaluate(_LINKS_JS)
+        info = _page_info(opts, page, response)
+    totals: dict[str, int] = {}
+    for link in links:
+        totals[link["type"]] = totals.get(link["type"], 0) + 1
+    if scope != "all":
+        links = [l for l in links if l["type"] == scope]
+    return {**info, "count": len(links), "totals": totals, "links": links}

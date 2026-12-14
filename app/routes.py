@@ -304,6 +304,22 @@ async def metadata_route(
     return await _run_extract(extract.get_metadata, opts)
 
 
+@router.get("/v1/links")
+async def links_route(
+    request: Request,
+    url: str = Query(...),
+    scope: str = "all",
+    wait_until: str = "networkidle",
+    timeout: int = config.DEFAULT_TIMEOUT_MS,
+    delay: int = 0,
+    block_ads: bool = False,
+    _auth: str = Depends(require_auth),
+):
+    """Every link on the page. scope = all | internal | external."""
+    opts = _extract_opts(url, wait_until, timeout, delay, block_ads)
+    return await _run_extract(extract.get_links, opts, scope=scope)
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -330,5 +346,6 @@ async def root():
             "GET /v1/jobs/{job_id}",
             "GET /v1/devices",
             "GET /v1/metadata",
+            "GET /v1/links",
         ],
     })
