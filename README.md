@@ -18,6 +18,7 @@
   <img alt="Docker" src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white">
   <img alt="Render free tier" src="https://img.shields.io/badge/Render-free%20tier-46E3B7?logo=render&logoColor=white">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
+  <a href="#for-ai-agents"><img alt="Agent-ready" src="https://img.shields.io/badge/agent-ready-8A2BE2"></a>
 </p>
 
 <p align="center">
@@ -45,6 +46,21 @@ or giving an AI agent a pair of eyes (and clean Markdown to read). It covers wha
 the paid screenshot APIs do (full page, dark mode, device emulation, element
 shots, banner and ad removal, PDFs, batches, async jobs with signed webhooks) on
 your own server, behind your own API keys. It fits on a free Render instance.
+
+> [!TIP]
+> **Set it up with an AI agent.** Paste this into Claude Code, Codex, Cursor,
+> Copilot or any coding agent:
+>
+> ```text
+> Set up the urltoscreenshot API on this machine:
+> https://github.com/karanmourya/urltoscreenshot
+>
+> Clone it, then follow the "Agent setup instructions" section of its README
+> exactly. Start the server in the background, run the smoke test, and when it
+> passes tell me the local URL, the docs URL and the API key from .env.
+> ```
+>
+> The steps the agent follows are in [For AI agents](#for-ai-agents).
 
 ## Features
 
