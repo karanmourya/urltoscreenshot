@@ -1,6 +1,7 @@
 """All HTTP routes for the Pixforge API."""
 import asyncio
 import base64
+import hmac
 import logging
 from typing import Optional
 
@@ -268,8 +269,15 @@ async def job_status(job_id: str, request: Request,
     job = jobs.get_job(job_id)
     if job is None:
         return errors.not_found("Job not found or expired (jobs expire after 24h).")
+    # The job id travels in URLs and logs, so it is not a secret: always require
+    # the job's own access_token (or the admin key) before returning the result.
     token = (authorization or "").removeprefix("Bearer ").strip()
-    if token and token != job.access_token:
+    if not token:
+        return errors.error_response(401, "Missing or invalid authentication.", {
+            "hint": "Send Authorization: Bearer <access_token> from job creation."})
+    is_owner = hmac.compare_digest(token, job.access_token)
+    is_admin = bool(config.ADMIN_API_KEY) and hmac.compare_digest(token, config.ADMIN_API_KEY)
+    if not (is_owner or is_admin):
         return errors.forbidden()
     return JSONResponse(jobs.public_view(job))
 
