@@ -1,7 +1,7 @@
 # urltoscreenshot: test report
 
 **Date:** 2026-12-14  
-**Stack:** FastAPI 0.115, Playwright 1.49 (Chromium), Python 3.12  
+**Stack:** FastAPI 0.168, Playwright 1.49 (Chromium), Python 3.12  
 **Result:** all 39 checks pass.
 
 Each check is a real HTTP call against a running instance, made by

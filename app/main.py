@@ -2,6 +2,7 @@
 import asyncio
 import logging
 import time
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,8 +15,31 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("urltoscreenshot")
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    for rename in config.LEGACY_IN_USE:
+        logger.warning("Deprecated env var %s: rename it, the old name will go away.", rename)
+    if not config.API_KEYS:
+        logger.error("No API keys configured: every /v1 request will get 401. "
+                     "Set API_KEYS (comma-separated).")
+    await jobs.init_store()
+    sweeper = asyncio.create_task(_background_sweep())
+    await screenshot.load_devices()
+    try:
+        await browser.start_browser()
+    except Exception:
+        logger.exception("Chromium failed to start — service will return 503 until fixed.")
+    try:
+        yield
+    finally:
+        sweeper.cancel()
+        await browser.stop_browser()
+        await jobs.close_store()
+
+
 def create_app() -> FastAPI:
     app = FastAPI(
+        lifespan=lifespan,
         title="urltoscreenshot",
         version="2.0.0",
         description="Screenshots, PDFs, metadata, links and Markdown from any URL.\n\n"
@@ -83,26 +107,6 @@ def create_app() -> FastAPI:
     async def _unhandled(request: Request, exc: Exception):
         logger.exception("Unhandled error")
         return errors.server_error()
-
-    @app.on_event("startup")
-    async def _startup():
-        for rename in config.LEGACY_IN_USE:
-            logger.warning("Deprecated env var %s: rename it, the old name will go away.", rename)
-        if not config.API_KEYS:
-            logger.error("No API keys configured: every /v1 request will get 401. "
-                         "Set API_KEYS (comma-separated).")
-        await jobs.init_store()
-        asyncio.create_task(_background_sweep())
-        await screenshot.load_devices()
-        try:
-            await browser.start_browser()
-        except Exception:
-            logger.exception("Chromium failed to start — service will return 503 until fixed.")
-
-    @app.on_event("shutdown")
-    async def _shutdown():
-        await browser.stop_browser()
-        await jobs.close_store()
 
     app.include_router(routes.router)
     return app
