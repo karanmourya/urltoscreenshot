@@ -949,20 +949,39 @@ on 4&nbsp;GB or more. If the process gets OOM-killed, lower it.
 
 ## How it works
 
-```
-REST /v1 ─┐
-MCP /mcp  ├─▶ rate limiter ─▶ auth ─▶ route or MCP tool
-web UI /  ┘                                    │
-                                        ▼
-                   shared Chromium (launched once at startup)
-                                        │  wait for a free slot (semaphore)
-                                        ▼
-               new isolated context ─▶ goto ─▶ screenshot / pdf / read ─▶ close context
-                                        │
-                                        ▼
-                  optional: store as a share link, diff against another capture
+```mermaid
+flowchart TD
+    subgraph Clients
+        A["REST API<br/>/v1/*"]
+        B["MCP server<br/>/mcp"]
+        C["Web interface<br/>/"]
+    end
 
-monitor scheduler (every MONITOR_TICK s) ─▶ due monitors ─▶ capture ─▶ diff vs baseline ─▶ webhook
+    A & B & C --> D["API key check<br/>+ per-key rate limit"]
+    D --> E["Route or MCP tool"]
+    E --> F{"Free slot?<br/>(CONCURRENCY semaphore)"}
+    F -- "wait" --> F
+    F -- "yes" --> G
+
+    subgraph Browser["Shared Chromium (launched once at startup)"]
+        G["New isolated context"] --> H["Open the page<br/>hide banners · block ads"]
+        H --> I["Screenshot · PDF · Markdown · metadata"]
+        I --> J["Close context"]
+    end
+
+    J --> K["Response"]
+    J -. "share=true" .-> L[("Share links<br/>/c/id<br/>memory or Redis")]
+    J -. "diff" .-> M["Visual diff<br/>% changed + regions"]
+
+    subgraph Monitoring
+        N["Scheduler<br/>every MONITOR_TICK s"] --> O["Due monitors"]
+        O --> P["Capture"]
+        P --> Q["Diff vs baseline"]
+        Q -- "changed" --> R["Signed webhook<br/>monitor.changed"]
+        Q -- "changed" --> S[("New baseline")]
+    end
+
+    P -.-> F
 ```
 
 - **One browser, many contexts.** Launching Chromium for every request costs
