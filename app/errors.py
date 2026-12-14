@@ -27,3 +27,9 @@ def server_error(message: str = "Internal server error.", details: dict | None =
 
 def unavailable(message: str = "Service temporarily unavailable. Retry later."):
     return error_response(503, message, {"retry_after": 5})
+
+
+def timeout():
+    return error_response(504, "The page took too long to load.", {
+        "hint": "Raise timeout (ms, e.g. timeout=30000), or use wait_until=load or "
+                "domcontentloaded: busy sites may never go network-idle."})

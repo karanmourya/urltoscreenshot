@@ -134,6 +134,9 @@ check "markdown json" ok "$MD"
 CT=$(curl -s -o /dev/null -w '%{content_type}' -H "$K" "$B/v1/markdown?url=https://example.com&format=text" | cut -d';' -f1)
 check "markdown format=text" text/markdown "$CT"
 
+echo "=== TIMEOUT -> 504 ==="
+check "page too slow -> 504 with hint" 504 "$(code -H "$K" "$B/v1/screenshots/image?url=https://example.com&timeout=1&wait_until=networkidle")"
+
 echo "=== SHARE LINKS ==="
 SJ=$(curl -s -H "$K" "$B/v1/screenshots/json?url=https://example.com&share=true")
 SURL=$(echo "$SJ" | $PY -c "import sys,json;print(json.load(sys.stdin).get('share_url',''))")

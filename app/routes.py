@@ -9,6 +9,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Query, Request, Response, Security
 from fastapi.responses import JSONResponse
+from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from fastapi import HTTPException
 
@@ -60,6 +61,8 @@ async def screenshot_image(
             data, media_type = await screenshot.capture(browser_mod.get_browser(), opts)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options", "reason": str(e)})
+    except PlaywrightTimeout:
+        return errors.timeout()
     except Exception as e:
         logger.exception("capture failed")
         detail = {"error": str(e)} if config.DEBUG else None
@@ -113,6 +116,8 @@ async def screenshot_json(
         result = await screenshot.capture_to_result(opts)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options", "reason": str(e)})
+    except PlaywrightTimeout:
+        return errors.timeout()
     except Exception as e:
         logger.exception("capture failed")
         detail = {"error": str(e)} if config.DEBUG else None
@@ -154,6 +159,8 @@ async def pdf_route(
             data = await screenshot.render_pdf(browser_mod.get_browser(), opts)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options"})
+    except PlaywrightTimeout:
+        return errors.timeout()
     except Exception as e:
         logger.exception("pdf failed")
         detail = {"error": str(e)} if config.DEBUG else None
@@ -260,6 +267,8 @@ async def _run_extract(fn, opts: dict, **kwargs):
             data = await fn(browser_mod.get_browser(), opts, **kwargs)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options", "reason": str(e)})
+    except PlaywrightTimeout:
+        return errors.timeout()
     except Exception as e:
         logger.exception("extraction failed")
         detail = {"error": str(e)} if config.DEBUG else None
@@ -336,6 +345,8 @@ async def diff_route(req: DiffRequest, request: Request, _auth: str = Depends(re
                                 req.threshold, request)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "before/after/options", "reason": str(e)})
+    except PlaywrightTimeout:
+        return errors.timeout()
     except Exception as e:
         logger.exception("diff failed")
         detail = {"error": str(e)} if config.DEBUG else None
