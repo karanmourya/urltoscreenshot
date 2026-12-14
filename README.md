@@ -61,6 +61,8 @@ your own server, behind your own API keys. It fits on a free Render instance.
 > ```
 >
 > The steps the agent follows are in [For AI agents](#for-ai-agents).
+> Already running it? [Connect it as an MCP server](#mcp-server) and any agent
+> can see and read the web through it, even one with no browser of its own.
 
 ## Features
 
@@ -72,6 +74,7 @@ your own server, behind your own API keys. It fits on a free Render instance.
 - **Element screenshots**: pass a CSS `selector` and get just that element
 - **Clean captures**: `hide_banners` removes cookie and consent pop-ups, `block_ads` blocks ad networks
 - **Page data**: `/v1/metadata` (title, Open Graph, favicon), `/v1/links`, and `/v1/markdown` for LLMs and RAG
+- **MCP server** at `/mcp`: screenshots, page reading, diffs and PDFs as tools for Claude, Cursor, VS Code or any MCP client
 - **Visual diff**: compare two URLs, or a page now against an earlier capture, and get the percent changed, the changed regions and a marked-up image
 - **Share links**: add `share=true` and get a public URL for the capture, ready for a PR, an issue or a chat
 - **Batches** of up to 10 URLs in one request
@@ -176,7 +179,8 @@ here; open it from the repo at
 ## For AI agents
 
 This repo is set up so a coding agent (Claude Code, Codex, Cursor, Copilot,
-Gemini CLI, Aider…) can install and run it without help.
+Gemini CLI, Aider…) can install and run it without help. Once it runs, agents
+can also use it as an [MCP server](#mcp-server).
 
 ### Paste this into your coding agent
 
@@ -244,8 +248,10 @@ Success ends with `All good.` and exit code 0. If it fails, read the server's
 output and see *Troubleshooting* below.
 
 **5. Report back to the user:** the base URL (`http://127.0.0.1:10000`), the
-interactive docs (`http://127.0.0.1:10000/docs`), and the key, from `API_KEYS`
-in `.env`.
+interactive docs (`http://127.0.0.1:10000/docs`), the MCP endpoint
+(`http://127.0.0.1:10000/mcp`), and the key, from `API_KEYS` in `.env`. If the
+user wants you to use it as tools, add it as an MCP server (see
+[MCP server](#mcp-server)) with the header `X-API-Key: <key>`.
 
 **Using the API.** Every `/v1` call needs the header `X-API-Key: <key>`.
 
@@ -280,6 +286,80 @@ at `/docs`. URL-encode parameter values: a space is `%20`.
 **Changing the code?** Run `API_KEYS=localkey,secondkey RATE_LIMIT=1000 bash scripts/start.sh`,
 then `bash test_features.sh` against it (see [Testing](#testing)). Never commit
 `.env`.
+
+### MCP server
+
+The same service is an [MCP](https://modelcontextprotocol.io) server at
+`/mcp` (Streamable HTTP). Connect it and your agent gets a real browser as
+tools, even if it has none of its own: chat apps, cloud agents, CI sandboxes.
+
+| Tool | What it does |
+|---|---|
+| `screenshot_page` | Screenshot a page (full page, device, dark mode, one element). Returns the image and a share link. Cookie banners and ads are removed by default. |
+| `read_page` | The page as clean Markdown, rendered by a real browser so JavaScript sites work |
+| `page_metadata` | Title, description, Open Graph and Twitter tags, favicon |
+| `page_links` | Every link, internal or external |
+| `compare_pages` | Diff two pages, or a page against an earlier capture: percent changed, regions, a marked-up image and share links |
+| `save_pdf` | The page as a PDF share link |
+| `list_devices` | Device names for the `device` option |
+
+Every result that has an image also has a public share link, so the agent can
+put what it saw into a pull request, an issue or a message.
+
+Replace the URL with your deployment (`https://<your-service>.onrender.com/mcp`)
+or a local one (`http://127.0.0.1:10000/mcp`), and the key with one from
+`API_KEYS`.
+
+**Claude Code**
+
+```bash
+claude mcp add --transport http urltoscreenshot https://<your-service>.onrender.com/mcp \
+  --header "X-API-Key: <your key>"
+```
+
+**Cursor** (`~/.cursor/mcp.json`)
+
+```json
+{
+  "mcpServers": {
+    "urltoscreenshot": {
+      "url": "https://<your-service>.onrender.com/mcp",
+      "headers": { "X-API-Key": "<your key>" }
+    }
+  }
+}
+```
+
+**VS Code** (`.vscode/mcp.json`)
+
+```json
+{
+  "servers": {
+    "urltoscreenshot": {
+      "type": "http",
+      "url": "https://<your-service>.onrender.com/mcp",
+      "headers": { "X-API-Key": "<your key>" }
+    }
+  }
+}
+```
+
+**Clients that only take a URL** (custom connectors in chat apps): put the key
+in the URL, `https://<your-service>.onrender.com/mcp?key=<your key>`. This
+works on `/mcp` only. A key in a URL can end up in logs and browser history,
+so use a header wherever the client allows one, and give these clients their
+own key so you can revoke it alone.
+
+Notes:
+
+- Only tool calls count against `RATE_LIMIT`; connecting and listing tools are
+  free. Over the limit, the tool answers with how many seconds to wait.
+- Errors explain themselves ("unknown device: Nokia 3310", "selector matched
+  no visible element"), so the agent can fix its call.
+- Images sent to the model are resized to 1024&nbsp;px wide and cropped at
+  2048&nbsp;px tall to save tokens; the share link has the full capture.
+- The server is stateless, so it survives a free instance going to sleep and
+  works behind a load balancer.
 
 ## Quick start
 
@@ -593,6 +673,7 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/diff" \
 | `POST` | `/v1/batch` | `{ total, successful, failed, results[] }` |
 | `POST` | `/v1/async/screenshots/image` | `202` with `job_id` and `access_token` |
 | `GET` | `/v1/jobs/{job_id}` | Job status and result |
+| `POST` | `/mcp` | MCP over Streamable HTTP (see [MCP server](#mcp-server)) |
 | `POST` | `/v1/diff` | `{ changed, changed_percent, regions[], before, after, diff }` with share links |
 | `GET` | `/v1/devices` | Names you can pass to `emulate_device` |
 | `GET` | `/v1/metadata` | Title, description, canonical, Open Graph, Twitter, icons, favicon |

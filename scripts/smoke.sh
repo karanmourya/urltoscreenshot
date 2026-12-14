@@ -35,9 +35,14 @@ else bad "screenshot -> $code ($size bytes): $(head -c 300 "$TMP/shot.jpg")"; fi
 body=$(curl -s -H "X-API-Key: $KEY" "$B/v1/metadata?url=https://example.com")
 echo "$body" | grep -q '"title":"Example Domain"' && ok "metadata -> title found" || bad "metadata -> $body"
 
+tools=$(curl -s -H "X-API-Key: $KEY" -H "Content-Type: application/json" \
+  -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-06-18" \
+  -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -o '"name":"[a-z_]*"' | wc -l | tr -d ' ')
+[ "$tools" -ge 7 ] && ok "mcp -> $tools tools at $B/mcp" || bad "mcp -> expected 7 tools, got $tools"
+
 echo
 if [ "$fail" = 0 ]; then
-  echo "All good. API: $B   Docs: $B/docs   Key: API_KEYS in .env"
+  echo "All good. API: $B   Docs: $B/docs   MCP: $B/mcp   Key: API_KEYS in .env"
 else
   echo "Smoke test failed."; exit 1
 fi

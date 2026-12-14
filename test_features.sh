@@ -157,6 +157,16 @@ D3=$(curl -s "${JH[@]}" -X POST "$B/v1/diff" -d "{\"before\":\"$OLD\",\"after\":
 check "diff: earlier JPEG capture vs now -> no false change" "stored False" "$(echo "$D3" | dj "d['before']['captured'], d['changed']" | tr -d "(),'")"
 check "diff: unknown capture id -> 400" 400 "$(code "${JH[@]}" -X POST "$B/v1/diff" -d '{"before":"AAAAAAAAAAAAAAAAAAAAAA","after":"https://example.com"}')"
 
+echo "=== MCP ==="
+MH=(-H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" -H "MCP-Protocol-Version: 2025-06-18")
+check "mcp: no key -> 401" 401 "$(code "${MH[@]}" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')"
+NT=$(curl -s "${MH[@]}" -H "$K" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | $PY -c "import sys,json;print(len(json.load(sys.stdin)['result']['tools']))")
+check "mcp: tools/list has 7 tools" 7 "$NT"
+MR=$(curl -s "${MH[@]}" -X POST "$B/mcp?key=$KEY" -d '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"read_page","arguments":{"url":"https://example.com"}}}')
+check "mcp: read_page via ?key= returns the page" 1 "$(echo "$MR" | grep -c 'Example Domain')"
+MS=$(curl -s "${MH[@]}" -H "$K" -X POST "$B/mcp" -d '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"screenshot_page","arguments":{"url":"https://example.com"}}}')
+check "mcp: screenshot_page returns image + share link" "image True" "$(echo "$MS" | $PY -c "import sys,json;c=json.load(sys.stdin)['result']['content'];print(c[0]['type'], '/c/' in c[1]['text'])")"
+
 echo "=== RATE LIMIT (10/min) ==="
 N=0; for i in $(seq 1 13); do C=$(curl -s -o /dev/null -w '%{http_code}' -H "$K" "$B/v1/devices"); [ "$C" = "429" ] && N=$((N+1)); done
 check "rate limit blocks after 10" 3 "$N" "429s=$N (expect>=1)"

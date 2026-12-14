@@ -1,5 +1,6 @@
 """FastAPI app factory: lifespan (Chromium), rate limiter, exception wiring."""
 import asyncio
+import json
 import logging
 import time
 from contextlib import asynccontextmanager
@@ -8,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import ValidationError
 
-from app import auth, browser, captures, config, errors, jobs, routes, screenshot
+from app import auth, browser, captures, config, errors, jobs, mcp_server, routes, screenshot
 from app.auth import AuthError
 
 logging.basicConfig(level=logging.INFO)
@@ -31,7 +32,8 @@ async def lifespan(app: FastAPI):
     except Exception:
         logger.exception("Chromium failed to start — service will return 503 until fixed.")
     try:
-        yield
+        async with mcp_server.mcp.session_manager.run():
+            yield
     finally:
         sweeper.cancel()
         await browser.stop_browser()
@@ -66,8 +68,20 @@ def create_app() -> FastAPI:
         try:
             key = await auth.require_api_key(request)
         except AuthError:
+            if request.url.path.startswith("/mcp"):
+                # /mcp isn't a FastAPI route with a dependency, so check here.
+                response = await _auth_handler(request, AuthError())
+                response.headers["WWW-Authenticate"] = 'Bearer realm="urltoscreenshot"'
+                return response
             key = request.client.host if request.client else "anon"
         request.state._caller_key = key
+        mcp_call_id = None
+        if request.url.path.startswith("/mcp"):
+            mcp_call_id = await _tool_call_id(request)
+            if mcp_call_id is None:
+                # Handshakes, tool listings and notifications are free; only
+                # tools/call does work, so only that counts against the limit.
+                return await call_next(request)
         now = time.time()
         # Use a single mutable list [used, window_start] per key.
         slot = _rl_counters.get(key)
@@ -77,6 +91,12 @@ def create_app() -> FastAPI:
         used, start = slot[0], slot[1]
         if used >= config.RATE_LIMIT_PER_MINUTE:
             reset = max(0, int(start + _RL_WINDOW - now))
+            if mcp_call_id is not None:
+                # An HTTP 429 looks like a broken connection to MCP clients.
+                # Let the call through marked; the tool answers with an error
+                # the model can read and wait on (see mcp_server._explained).
+                request.state.mcp_rate_limited = reset
+                return await call_next(request)
             body = errors.error_response(
                 429, "Rate limit exceeded. Slow down and retry after Retry-After seconds.")
             body.headers["Retry-After"] = str(reset)
@@ -112,7 +132,23 @@ def create_app() -> FastAPI:
         return errors.server_error()
 
     app.include_router(routes.router)
+    # MCP over Streamable HTTP at /mcp. Built after the FastAPI routes; the
+    # session manager it creates is started in lifespan().
+    app.router.routes.extend(mcp_server.http_app().routes)
     return app
+
+
+async def _tool_call_id(request: Request):
+    """The JSON-RPC id if this MCP POST is a tools/call, else None."""
+    if request.method != "POST":
+        return None
+    try:
+        msg = json.loads(await request.body())
+    except ValueError:
+        return None
+    if isinstance(msg, dict) and msg.get("method") == "tools/call":
+        return msg.get("id")
+    return None
 
 
 async def _background_sweep():

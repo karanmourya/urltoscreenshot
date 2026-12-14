@@ -24,11 +24,19 @@ class AuthError(Exception):
 
 
 def presented_key(request: Request) -> str | None:
-    """The key the client sent, from Authorization: Bearer or X-API-Key."""
+    """The key the client sent, from Authorization: Bearer or X-API-Key.
+
+    On /mcp only, ?key=<key> in the URL works too, for MCP clients that take
+    nothing but a URL. Headers are better: URLs end up in access logs."""
     scheme, _, value = request.headers.get("authorization", "").partition(" ")
     if scheme.lower() == "bearer" and value.strip():
         return value.strip()
-    return request.headers.get("x-api-key", "").strip() or None
+    header = request.headers.get("x-api-key", "").strip()
+    if header:
+        return header
+    if request.url.path.startswith("/mcp"):
+        return request.query_params.get("key", "").strip() or None
+    return None
 
 
 def key_id(key: str) -> str:

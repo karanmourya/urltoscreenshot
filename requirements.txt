@@ -8,3 +8,4 @@ markdownify==1.2.4
 beautifulsoup4==4.15.0
 redis==8.2.0
 pillow==13.0.0
+mcp==2.3.0
