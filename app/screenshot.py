@@ -8,7 +8,7 @@ from playwright.async_api import Browser, async_playwright
 from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
-from app import browser as browser_mod, config
+from app import browser as browser_mod, cleanup, config
 
 logger = logging.getLogger("pixforge.screenshot")
 
@@ -73,10 +73,14 @@ async def open_page(browser: Browser, opts: dict, *,
     try:
         page = await context.new_page()
 
-        # Resource blocking: drop heavy types we don't need for this endpoint.
-        if blocked_types:
+        # Request blocking: heavy resource types we don't need for this
+        # endpoint, plus ad / consent-manager hosts when asked to.
+        blocked_hosts = cleanup.blocked_domains(opts)
+        if blocked_types or blocked_hosts:
             async def _route(route):
-                if route.request.resource_type in blocked_types:
+                req = route.request
+                if (req.resource_type in blocked_types
+                        or cleanup.is_blocked_url(req.url, blocked_hosts)):
                     await route.abort()
                 else:
                     await route.continue_()
@@ -92,6 +96,7 @@ async def open_page(browser: Browser, opts: dict, *,
         )
         if opts.get("delay"):
             await page.wait_for_timeout(int(opts["delay"]))
+        await cleanup.clean_page(page, opts)
 
         yield page, response
     finally:
@@ -160,5 +165,6 @@ async def capture_to_result(opts: dict) -> dict:
             "width", "height", "type", "quality", "full_page",
             "dark_mode", "emulate_device", "mobile", "scale",
             "delay", "wait_until", "timeout", "selector",
+            "block_ads", "hide_banners",
         )},
     }

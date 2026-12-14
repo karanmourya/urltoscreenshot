@@ -19,6 +19,8 @@ class ScreenshotOptions(BaseModel):
     wait_until: str = "networkidle"
     timeout: int = 10000
     selector: Optional[str] = Field(None, max_length=500)  # capture one element
+    block_ads: bool = False      # abort ad/tracker requests, hide ad slots
+    hide_banners: bool = False   # remove cookie/consent banners
 
     @field_validator("type")
     @classmethod
@@ -53,7 +55,8 @@ class ScreenshotOptions(BaseModel):
         out: dict[str, Any] = {"url": self.url}
         for k in ("width", "height", "type", "quality", "full_page",
                   "dark_mode", "emulate_device", "mobile", "scale",
-                  "delay", "wait_until", "timeout", "selector"):
+                  "delay", "wait_until", "timeout", "selector",
+                  "block_ads", "hide_banners"):
             val = getattr(self, k)
             if val is not None:
                 out[k] = val
