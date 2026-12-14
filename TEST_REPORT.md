@@ -1,8 +1,8 @@
 # urltoscreenshot: test report
 
 **Date:** 2026-12-14  
-**Stack:** FastAPI 0.168, Playwright 1.49 (Chromium), Python 3.12  
-**Result:** all 39 checks pass.
+**Stack:** FastAPI 0.168, Playwright 1.49 (Chromium), MCP SDK 2.3, Python 3.12  
+**Result:** all 52 checks pass.
 
 Each check is a real HTTP call against a running instance, made by
 [`test_features.sh`](test_features.sh). The suite runs with a raised rate limit
@@ -12,8 +12,7 @@ own at the default of 10/min (see below).
 ## How to reproduce
 
 ```bash
-uv venv --python 3.12 && uv pip install -r requirements.txt
-uv run playwright install chromium chromium-headless-shell
+bash scripts/setup.sh
 
 # Full suite (raised limit)
 API_KEYS=localkey,secondkey RATE_LIMIT=1000 uv run uvicorn app.main:app --port 10000
@@ -65,18 +64,40 @@ bash test_features.sh   # only the RATE LIMIT section matters here
 | 35 | LINKS | links bad scope -> 400 | ✅ 400 |
 | 36 | MARKDOWN | markdown json | ✅ ok |
 | 37 | MARKDOWN | markdown format=text | ✅ text/markdown |
-| 38 | RATE LIMIT (10/min) | rate limit blocks after 10 | ✅ 3 of 13 requests got 429 at the default limit |
-| 39 | RATE LIMIT (10/min) | X-RateLimit headers present | ✅ 3 |
+| 38 | SHARE LINKS | json share=true returns share_url | ✅ 1 |
+| 39 | SHARE LINKS | share link opens without a key | ✅ 200 image/jpeg |
+| 40 | SHARE LINKS | pdf share=true sets X-Share-URL | ✅ 200 application/pdf |
+| 41 | SHARE LINKS | unknown capture id -> 404 | ✅ 404 |
+| 42 | DIFF | diff: same page -> unchanged | ✅ False 0.0 |
+| 43 | DIFF | diff: different pages -> changed + regions | ✅ True True |
+| 44 | DIFF | diff: marked-up image link opens | ✅ 200 |
+| 45 | DIFF | diff: earlier JPEG capture vs now -> no false change | ✅ stored False |
+| 46 | DIFF | diff: unknown capture id -> 400 | ✅ 400 |
+| 47 | MCP | mcp: no key -> 401 | ✅ 401 |
+| 48 | MCP | mcp: tools/list has 7 tools | ✅ 7 |
+| 49 | MCP | mcp: read_page via ?key= returns the page | ✅ 1 |
+| 50 | MCP | mcp: screenshot_page returns image + share link | ✅ image True |
+| 51 | RATE LIMIT (10/min) | rate limit blocks after 10 | ✅ 3 of 13 requests got 429 at the default limit |
+| 52 | RATE LIMIT (10/min) | X-RateLimit headers present | ✅ 3 |
 
 ## Extra checks run by hand
 
 - **Per-key rate limits:** after `localkey` was throttled, `secondkey` still got `200`.
+- **MCP with the official client:** all 7 tools called through `mcp.Client` over
+  Streamable HTTP, with the key in a header and in `?key=`. Bad input (bad URL,
+  unknown device, missing selector, unreachable host, unknown capture) comes back
+  as a readable tool error. At the default limit, 3 handshakes plus listings cost
+  nothing, 10 tool calls succeeded and the 11th said how long to wait.
+- **Diff accuracy:** an old JPEG capture vs a fresh PNG of the same page reports
+  0% changed; a single added word is found and boxed at the right spot.
+- **Share links in Redis:** a stored capture comes back byte-for-byte with a 24h TTL.
+  The memory store evicts the oldest captures once over its cap.
 - **Old env names:** a server started with only `PIXFORGE_API_KEY=oldkey` accepted
   `X-API-Key: oldkey` and logged a deprecation warning.
 - **Webhooks:** an async job with `webhook_secret` delivered a POST whose
   `X-Webhook-Signature` matched the HMAC-SHA256 of the body.
 - **Redis job store:** a job created with `REDIS_URL` set was still readable
   after restarting the server. With Redis down at boot, the service fell back
-  to memory and `/healthz` reported `"job_store": "memory"`.
-- **Interactive docs:** `/docs` shows Authorize; a call without a key returns
-  401, the same call after authorizing returns 200.
+  to memory.
+- **Fresh install:** `requirements.txt` installs cleanly into an empty venv and
+  resolves for Linux (the Docker image).

@@ -835,8 +835,9 @@ it:
 ```bash
 API_KEYS=localkey,secondkey uv run uvicorn app.main:app --port 10000
 
-bash test_features.sh       # 39 checks: auth, formats, devices, batch, async, selectors,
-                            # cleanup, metadata, links, markdown, errors, rate limit
+bash test_features.sh       # 52 checks: auth, formats, devices, batch, async, selectors,
+                            # cleanup, metadata, links, markdown, share links, diff,
+                            # MCP, errors, rate limit
 ```
 
 Set `B`, `API_KEY`, `API_KEY2` or `PY` to point it at something else.
@@ -851,6 +852,10 @@ Set `B`, `API_KEY`, `API_KEY2` or `PY` to point it at something else.
 - [x] Element screenshots via a CSS selector
 - [x] Hide cookie banners and ads before capture
 - [x] Optional Redis job store, so jobs survive restarts
+- [x] Share links for captures
+- [x] Visual diff: two pages, or a page against an earlier capture
+- [x] MCP server, so agents without a browser can use it
+- [ ] Page monitoring: diff a page on a schedule and call a webhook when it changes
 - [ ] `wait_for`: wait for a selector to appear before capturing
 - [ ] `hide_selectors`: hide your own list of elements (chat widgets, popups)
 - [ ] Run async jobs on a separate worker, so a crash mid-job isn't lost
