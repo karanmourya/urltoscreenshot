@@ -31,6 +31,10 @@ DEFAULT_TIMEOUT_MS = int(os.getenv("PIXFORGE_TIMEOUT_MS", "10000"))
 # Async jobs auto-expire after this many seconds (reference contract: 24h).
 JOB_TTL_SECONDS = int(os.getenv("PIXFORGE_JOB_TTL", str(24 * 60 * 60)))
 
+# Optional: keep async jobs in Redis (e.g. redis://localhost:6379/0) so they
+# survive restarts and work across instances. Empty = in-memory store.
+REDIS_URL = os.getenv("PIXFORGE_REDIS_URL", "")
+
 # Chromium launch flags — tuned for low RAM on Render free.
 CHROMIUM_ARGS = [
     "--no-sandbox",
