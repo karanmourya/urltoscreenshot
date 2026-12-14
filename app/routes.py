@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import hmac
+import json
 import logging
 from typing import Optional
 
@@ -320,6 +321,31 @@ async def links_route(
     return await _run_extract(extract.get_links, opts, scope=scope)
 
 
+@router.get("/v1/markdown")
+async def markdown_route(
+    request: Request,
+    url: str = Query(...),
+    main_only: bool = True,
+    images: bool = True,
+    format: str = "json",
+    wait_until: str = "networkidle",
+    timeout: int = config.DEFAULT_TIMEOUT_MS,
+    delay: int = 0,
+    block_ads: bool = False,
+    _auth: str = Depends(require_auth),
+):
+    """The page as clean Markdown. format=json (default) or text."""
+    if format not in ("json", "text"):
+        return errors.bad_request("format must be json|text", {"param": "format"})
+    opts = _extract_opts(url, wait_until, timeout, delay, block_ads)
+    result = await _run_extract(extract.get_markdown, opts,
+                                main_only=main_only, images=images)
+    if format == "text" and result.status_code == 200:
+        body = json.loads(result.body)
+        return Response(content=body["markdown"], media_type="text/markdown; charset=utf-8")
+    return result
+
+
 @router.get("/v1/devices")
 async def devices_route(request: Request, _auth: str = Depends(require_auth)):
     return JSONResponse({"devices": screenshot.list_devices(),
@@ -347,5 +373,6 @@ async def root():
             "GET /v1/devices",
             "GET /v1/metadata",
             "GET /v1/links",
+            "GET /v1/markdown",
         ],
     })
