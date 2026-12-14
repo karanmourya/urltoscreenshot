@@ -82,6 +82,8 @@ async def screenshot_image(
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
     selector: Optional[str] = None,
+    block_ads: bool = False,
+    hide_banners: bool = False,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -90,7 +92,8 @@ async def screenshot_image(
                              quality=quality, full_page=full_page, dark_mode=dark_mode,
                              emulate_device=emulate_device, mobile=mobile, scale=scale,
                              delay=delay, wait_until=wait_until, timeout=timeout,
-                             selector=selector).to_opts()
+                             selector=selector, block_ads=block_ads,
+                             hide_banners=hide_banners).to_opts()
     try:
         sem = browser_mod.get_semaphore()
         async with sem:
@@ -121,6 +124,8 @@ async def screenshot_json(
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
     selector: Optional[str] = None,
+    block_ads: bool = False,
+    hide_banners: bool = False,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
@@ -129,7 +134,8 @@ async def screenshot_json(
                              quality=quality, full_page=full_page, dark_mode=dark_mode,
                              emulate_device=emulate_device, mobile=mobile, scale=scale,
                              delay=delay, wait_until=wait_until, timeout=timeout,
-                             selector=selector).to_opts()
+                             selector=selector, block_ads=block_ads,
+                             hide_banners=hide_banners).to_opts()
     try:
         result = await screenshot.capture_to_result(opts)
     except ValueError as e:
@@ -153,13 +159,16 @@ async def pdf_route(
     emulate_device: Optional[str] = None,
     wait_until: str = "networkidle",
     timeout: int = config.DEFAULT_TIMEOUT_MS,
+    block_ads: bool = False,
+    hide_banners: bool = False,
     _auth: str = Depends(require_auth),
 ):
     if not browser_mod.is_ready():
         return errors.unavailable()
     opts = {"url": url, "format": format, "landscape": landscape,
             "dark_mode": dark_mode, "emulate_device": emulate_device,
-            "wait_until": wait_until, "timeout": timeout}
+            "wait_until": wait_until, "timeout": timeout,
+            "block_ads": block_ads, "hide_banners": hide_banners}
     if width: opts["width"] = width
     if height: opts["height"] = height
     try:
