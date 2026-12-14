@@ -374,6 +374,14 @@ tools, even if it has none of its own: chat apps, cloud agents, CI sandboxes.
 Every result that has an image also has a public share link, so the agent can
 put what it saw into a pull request, an issue or a message.
 
+Here it is in Claude Code: asked for a screenshot of linear.app, Claude
+calls `screenshot_page`, sees the page and hands back a share link. Asked to
+take the link down, it calls `delete_share_link`.
+
+<p align="center">
+  <img src="docs/assets/mcp-claude-code.png" alt="Claude Code using the urltoscreenshot MCP server to screenshot linear.app and return a share link" width="820">
+</p>
+
 Replace the URL with your deployment (`https://<your-service>.onrender.com/mcp`)
 or a local one (`http://127.0.0.1:10000/mcp`), and the key with one from
 `API_KEYS`.
