@@ -11,6 +11,7 @@
   <img alt="Playwright" src="https://img.shields.io/badge/Playwright-1.49-2EAD33?logo=playwright&logoColor=white">
   <img alt="Docker" src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&logoColor=white">
   <img alt="Render free tier" src="https://img.shields.io/badge/Render-free%20tier-46E3B7?logo=render&logoColor=white">
+  <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
 </p>
 
 <p align="center">
@@ -22,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/example-viewport.jpg" alt="Screenshot of a GitHub repository page captured by Pixforge" width="820">
+  <img src="docs/assets/linear-desktop.jpg" alt="linear.app captured by Pixforge at 1440x900" width="820">
 </p>
 
 ```bash
@@ -51,19 +52,31 @@ webhooks) and you can run it on a free Render instance.
 
 ## Examples
 
-Each image below came straight out of Pixforge, unedited.
+Every image here came straight out of Pixforge, unedited.
 
-**Full page** (`full_page=true`): one request returns the whole scroll height.
-This one is 1280&times;15027&nbsp;px.
+**Desktop** at `width=1440&height=900`:
+
+<table>
+  <tr>
+    <td><img src="docs/assets/apple-desktop.jpg" alt="apple.com at 1440x900"></td>
+    <td><img src="docs/assets/linear-desktop.jpg" alt="linear.app at 1440x900"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><code>url=https://www.apple.com/in/</code></sub></td>
+    <td align="center"><sub><code>url=https://linear.app</code></sub></td>
+  </tr>
+</table>
+
+**Phone** with `emulate_device=iPhone 15 Pro`. One parameter sets the viewport,
+pixel ratio, user agent and touch support:
 
 <p align="center">
-  <a href="docs/assets/example-full-page.jpg">
-    <img src="docs/assets/example-full-page.jpg" alt="Full-page capture of a long GitHub README" width="260">
-  </a>
-  <br><sub>Click to open at full size.</sub>
+  <img src="docs/assets/apple-phone.jpg" alt="apple.com emulated on an iPhone 15 Pro" width="250">
+  &nbsp;&nbsp;
+  <img src="docs/assets/linear-phone.jpg" alt="linear.app emulated on an iPhone 15 Pro" width="250">
 </p>
 
-**Light vs dark** (`dark_mode=true`): the same URL, the same viewport.
+**Light vs dark** with `dark_mode=true`. Same URL, same viewport:
 
 <table>
   <tr>
@@ -71,16 +84,19 @@ This one is 1280&times;15027&nbsp;px.
     <td><img src="docs/assets/github-dark.jpg" alt="Dark mode capture"></td>
   </tr>
   <tr>
-    <td align="center"><code>/v1/screenshots/image?url=…</code></td>
-    <td align="center"><code>…&amp;dark_mode=true</code></td>
+    <td align="center"><sub>default</sub></td>
+    <td align="center"><sub><code>dark_mode=true</code></sub></td>
   </tr>
 </table>
 
-**Device emulation** (`emulate_device=iPhone 15 Pro`): sets the viewport, pixel
-ratio, user agent and touch support in one go.
+**Full page** with `full_page=true`. One request returns the whole scroll height.
+This one is a long GitHub README at 1280&times;15027&nbsp;px:
 
 <p align="center">
-  <img src="docs/assets/iphone-15-pro-dark.jpg" alt="iPhone 15 Pro emulated capture in dark mode" width="260">
+  <a href="docs/assets/example-full-page.jpg">
+    <img src="docs/assets/example-full-page.jpg" alt="Full-page capture of a long GitHub README" width="260">
+  </a>
+  <br><sub>Click to open at full size.</sub>
 </p>
 
 ## Quick start
@@ -192,6 +208,7 @@ curl -H "$K" -H "Content-Type: application/json" -X POST "$B/v1/async/screenshot
 ```
 
 You can poll `GET /v1/jobs/{job_id}` with `Authorization: Bearer <access_token>`.
+Your admin key works there too. Polling without a token returns `401`.
 Or you can wait: when the job finishes, Pixforge POSTs the result to
 `webhook_url` and signs it in the `X-Pixforge-Signature` header. Check the
 signature before you trust the body:
@@ -255,7 +272,7 @@ Every error has the same shape:
 | Code | When |
 |---|---|
 | `400` | Bad parameter: wrong URL scheme, unknown device, quality out of range… |
-| `401` | Missing or wrong key |
+| `401` | Missing or wrong key, or a job polled without its token |
 | `403` | Wrong `access_token` for that job |
 | `404` | Job not found or expired |
 | `429` | Rate limit hit. Wait for `Retry-After` seconds. |
@@ -359,3 +376,7 @@ Ideas and PRs are welcome. Open an issue first if it's something big.
 
 Bug reports are most useful with the exact request (URL and parameters) and the
 response you got.
+
+## License
+
+[MIT](LICENSE). Use it, fork it, sell it.
