@@ -154,10 +154,11 @@ async def _source(value: str, opts: dict, request) -> dict:
 
     shot_opts = {**opts, "url": value, "type": "png"}
     async with browser_mod.get_semaphore():
-        data, media_type = await screenshot.capture(browser_mod.get_browser(), shot_opts)
+        seen: dict = {}
+        data, media_type = await screenshot.capture(browser_mod.get_browser(), shot_opts, seen)
     info = await captures.share(data, media_type, value, request)
     return {"data": data, "source": value, "capture_id": info["capture_id"],
-            "share_url": info["share_url"], "captured": "now"}
+            "share_url": info["share_url"], "captured": "now", "blocked": seen.get("blocked")}
 
 
 async def run(before: str, after: str, opts: dict, threshold: int = 40, request=None) -> dict:
@@ -172,7 +173,8 @@ async def run(before: str, after: str, opts: dict, threshold: int = 40, request=
 
     def side(s: dict, size: tuple[int, int]) -> dict:
         return {"source": s["source"], "captured": s["captured"], "width": size[0],
-                "height": size[1], "capture_id": s["capture_id"], "share_url": s["share_url"]}
+                "height": size[1], "capture_id": s["capture_id"], "share_url": s["share_url"],
+                "blocked": s.get("blocked")}
 
     return {
         "changed": result.changed_pixels > 0,

@@ -20,6 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.transport_security import TransportSecuritySettings
 
 from app import browser as browser_mod, captures, config, diff, extract, monitors, screenshot
+from app import blocked
 from app.models import MonitorRequest, ScreenshotOptions
 
 INSTRUCTIONS = """\
@@ -130,13 +131,16 @@ async def screenshot_page(
                  block_ads=block_ads, selector=selector, delay=delay_ms,
                  wait_until=wait_until, type="png", timeout=30000)
     async with browser_mod.get_semaphore():
-        data, media_type = await screenshot.capture(browser_mod.get_browser(), opts)
+        seen: dict = {}
+        data, media_type = await screenshot.capture(browser_mod.get_browser(), opts, seen)
     info = await captures.share(data, media_type, url, _request(ctx))
     image, cropped = _inline(data)
     w, h = PILImage.open(io.BytesIO(data)).size
     note = (f"Captured {url} at {w}x{h}px.\n"
             f"Full size: {info['share_url']} (capture_id {info['capture_id']}, "
             f"expires {info['expires_at']}).")
+    if seen.get("blocked"):
+        note = "WARNING: " + blocked.message(seen["blocked"]) + "\n" + note
     if cropped:
         note += f"\nThe image above is cropped to the top {INLINE_MAX_HEIGHT}px; the link has the whole page."
     return [image, note]
@@ -234,6 +238,9 @@ async def compare_pages(
     summary["capture_ids"] = {"before": result["before"]["capture_id"],
                               "after": result["after"]["capture_id"]}
     text = json.dumps(summary, indent=1)
+    for name in ("before", "after"):
+        if result[name].get("blocked"):
+            text = f"WARNING ({name}): " + blocked.message(result[name]["blocked"]) + "\n" + text
     if diff_cap is None:
         return [text]
     image, _ = _inline(diff_cap.data)

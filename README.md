@@ -671,6 +671,19 @@ Jobs expire after 24 hours. They live in memory unless you set
 `REDIS_URL`. With Redis, jobs survive restarts and any instance can
 answer a poll.
 
+### Blocked sites
+
+Some sites answer automated browsers with a bot-protection page ("Just a
+moment...", "Access is temporarily restricted", a CAPTCHA) instead of the real
+one. urltoscreenshot spots these and tells you, so an agent doesn't mistake the
+block page for the site. It does not try to get past them.
+
+- `/v1/screenshots/image` adds an `X-Blocked` header with the reason.
+- `/v1/screenshots/json` sets `"blocked"` to the reason (it is `null` otherwise).
+- `/v1/diff` sets `blocked` on `before` and `after`.
+- The MCP `screenshot_page` and `compare_pages` tools start their reply with a warning.
+- A monitor counts a block page as a failed check, not a change.
+
 ### Share links
 
 Add `share=true` to `/v1/screenshots/image`, `/v1/screenshots/json` or

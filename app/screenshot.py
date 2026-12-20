@@ -9,6 +9,7 @@ from playwright.async_api import Error as PlaywrightError
 from playwright.async_api import TimeoutError as PlaywrightTimeout
 
 from app import browser as browser_mod, cleanup, config
+from app import blocked as blocked_mod
 
 logger = logging.getLogger("urltoscreenshot.screenshot")
 
@@ -103,9 +104,15 @@ async def open_page(browser: Browser, opts: dict, *,
         await context.close()
 
 
-async def capture(browser: Browser, opts: dict) -> tuple[bytes, str]:
-    """Load the page and screenshot it. Returns (image bytes, media type)."""
-    async with open_page(browser, opts) as (page, _response):
+async def capture(browser: Browser, opts: dict, info: dict | None = None) -> tuple[bytes, str]:
+    """Load the page and screenshot it. Returns (image bytes, media type).
+
+    Pass a dict as info to learn whether the site served a block page:
+    info["blocked"] is a short reason, or None.
+    """
+    async with open_page(browser, opts) as (page, response):
+        if info is not None:
+            info["blocked"] = await blocked_mod.detect(page, response)
         shot_kwargs: dict[str, Any] = {"full_page": bool(opts.get("full_page", False))}
         img_type = (opts.get("type") or config.DEFAULT_TYPE).lower()
         if img_type == "png":
@@ -156,8 +163,10 @@ async def capture_to_result(opts: dict) -> dict:
     """Capture and wrap in the JSON-ish result dict used by /json + batch + jobs."""
     sem = browser_mod.get_semaphore()
     async with sem:
-        data, media_type = await capture(browser_mod.get_browser(), opts)
+        info: dict = {}
+        data, media_type = await capture(browser_mod.get_browser(), opts, info)
     return {
+        "blocked": info.get("blocked"),
         "image": base64.b64encode(data).decode(),
         "url": opts["url"],
         "media_type": media_type,

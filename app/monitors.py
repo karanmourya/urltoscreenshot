@@ -264,7 +264,11 @@ async def check(m: Monitor) -> dict:
         if not browser_mod.is_ready():
             raise RuntimeError("browser not ready")
         async with browser_mod.get_semaphore():
-            data, _ = await screenshot.capture(browser_mod.get_browser(), opts)
+            seen: dict = {}
+            data, _ = await screenshot.capture(browser_mod.get_browser(), opts, seen)
+        if seen.get("blocked"):
+            # Comparing a block page with the real page would report a fake change.
+            raise RuntimeError(f"site blocked automated access ({seen['blocked']})")
     except Exception as exc:
         m.consecutive_failures += 1
         m.last_error = str(exc).splitlines()[0][:300] or type(exc).__name__

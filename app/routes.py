@@ -59,7 +59,8 @@ async def screenshot_image(
     try:
         sem = browser_mod.get_semaphore()
         async with sem:
-            data, media_type = await screenshot.capture(browser_mod.get_browser(), opts)
+            info: dict = {}
+            data, media_type = await screenshot.capture(browser_mod.get_browser(), opts, info)
     except ValueError as e:
         return errors.bad_request(str(e), {"param": "options", "reason": str(e)})
     except PlaywrightTimeout:
@@ -68,7 +69,10 @@ async def screenshot_image(
         logger.exception("capture failed")
         detail = {"error": str(e)} if config.DEBUG else None
         return errors.server_error(details=detail)
-    return await _bytes_response(data, media_type, opts["url"], share, request)
+    response = await _bytes_response(data, media_type, opts["url"], share, request)
+    if info.get("blocked"):
+        response.headers["X-Blocked"] = info["blocked"]
+    return response
 
 
 async def _bytes_response(data: bytes, media_type: str, url: str, share: bool,

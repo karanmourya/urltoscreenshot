@@ -93,6 +93,9 @@
   .monitor p { margin: 2px 0; font-size: 14px; color: var(--muted); }
   .monitor .actions { margin: 10px 0 0; }
   .badge { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: 9999px; background: var(--canvas); margin-left: 8px; vertical-align: 2px; }
+  .warn { font-size: 14px; color: var(--ink2); background: color-mix(in srgb, #dd5b00 10%, var(--surface));
+          border: 1px solid color-mix(in srgb, #dd5b00 35%, var(--hairline)); border-radius: 8px; padding: 10px 14px; margin: 6px 0 4px; }
+  .warn b { color: #dd5b00; font-weight: 600; }
   .note { font-size: 14px; color: var(--muted); margin: 0 0 12px; }
   .empty { color: var(--faint); padding: 64px 0; text-align: center; font-size: 15px; }
   footer { text-align: center; color: var(--ink2); font-size: 14px; padding: 32px; }
@@ -294,6 +297,13 @@
     };
     return b;
   }
+  // The site served a bot-protection page instead of the real one.
+  function blockedNote(reason) {
+    if (!reason) return null;
+    return el("div", { className: "warn" },
+      el("b", { textContent: "This site blocked automated access." }),
+      document.createTextNode(` The screenshot shows its block page, not the real content (${reason}).`));
+  }
   function slug(url) {
     try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return "page"; }
   }
@@ -390,6 +400,7 @@
       const src = `data:${d.media_type};base64,${d.image}`;
       const ext = d.media_type === "image/png" ? "png" : "jpg";
       return [
+        blockedNote(d.blocked),
         el("div", { className: "actions" },
           linkButton("Download", src, `${slug(url)}.${ext}`),
           linkButton("Open share link", d.share_url),
@@ -429,6 +440,8 @@
       const stat = (value, label, color) => el("div", { className: "stat" },
         el("b", { textContent: value, style: color ? `color:${color}` : "" }), el("span", { textContent: label }));
       return [
+        blockedNote(d.before.blocked && "before: " + d.before.blocked),
+        blockedNote(d.after.blocked && "after: " + d.after.blocked),
         el("div", { className: "stats" },
           stat(d.changed ? "Changed" : "No change", "result", d.changed ? "var(--danger)" : "var(--ok)"),
           stat(`${d.changed_percent}%`, "of pixels differ"),
