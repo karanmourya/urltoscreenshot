@@ -150,13 +150,14 @@
       <label data-for="read"><input id="main_only" type="checkbox" checked> Main content only</label>
       <label data-for="shot diff monitor">Width <input id="width" type="number" min="200" max="3840" value="1280"></label>
       <label data-for="shot diff">Height <input id="height" type="number" min="200" max="2160" value="800"></label>
-      <label data-for="shot diff monitor">Device <input id="device" type="text" list="devices" placeholder="none" style="width:170px"></label>
+      <label data-for="shot diff monitor">Device <select id="device-pick" style="width:190px"><option value="">None (desktop size)</option><option value="" disabled>Enter an API key to load devices</option></select></label>
+      <label data-for="shot diff monitor" id="landscape-wrap" class="hidden"><input id="device-landscape" type="checkbox"> Landscape</label>
+      <input id="device" type="hidden">
       <label data-for="shot">Format <select id="type"><option value="png">PNG</option><option value="jpeg">JPEG</option></select></label>
       <label data-for="shot diff">Delay ms <input id="delay" type="number" min="0" max="15000" step="500" value="0"></label>
       <label data-for="pdf">Paper <select id="format"><option>A4</option><option>Letter</option><option>Legal</option><option>A3</option></select></label>
       <label data-for="pdf"><input id="landscape" type="checkbox"> Landscape</label>
     </div>
-    <datalist id="devices"></datalist>
   </form>
 
   <p id="status" role="status" aria-live="polite"></p>
@@ -192,6 +193,7 @@
     $("url2").classList.toggle("hidden", name !== "diff");
     $("url").placeholder = name === "diff" ? "Before: URL, or a capture ID / share link" : "https://example.com";
     $("go").textContent = labels[name];
+    if (typeof syncDevice === "function") syncDevice();
     if (name === "monitor" && keyInput.value.trim()) showMonitors();
   }
   document.querySelectorAll("[role=tab]").forEach(b => b.onclick = () => setTab(b.dataset.tab));
@@ -203,15 +205,49 @@
     return h;
   }
 
+  // Device picker: portrait names grouped by kind, newest first. A Landscape
+  // checkbox switches to the "<name> landscape" variant when one exists.
+  var deviceNames = new Set();  // var: setTab() calls syncDevice before this line runs
+  function syncDevice() {
+    const name = $("device-pick").value;
+    const land = name + " landscape";
+    const hasLand = !!name && deviceNames.has(land);
+    $("landscape-wrap").classList.toggle("hidden", !hasLand || !document.querySelector('#landscape-wrap').dataset.for.split(" ").includes(tab));
+    $("device").value = hasLand && $("device-landscape").checked ? land : name;
+  }
+  $("device-pick").onchange = syncDevice;
+  $("device-landscape").onchange = syncDevice;
+
+  // Phone and tablet captures are high-DPI and narrow: show them at a device-like
+  // size instead of stretching them across the page.
+  function deviceFrameWidth() {
+    const d = $("device").value;
+    if (!d || /^Desktop/.test(d)) return "";
+    const tablet = /iPad|Tab|Nexus (7|10)|Kindle|PlayBook/i.test(d), land = d.endsWith(" landscape");
+    return `max-width:${land ? (tablet ? 900 : 760) : (tablet ? 560 : 400)}px;margin:0 auto`;
+  }
+
   async function loadDevices() {
     if (!keyInput.value.trim()) return;
     try {
       const r = await fetch("/v1/devices", { headers: headers() });
       if (!r.ok) return;
-      const list = $("devices"); list.replaceChildren();
-      for (const name of (await r.json()).devices) {
-        const o = document.createElement("option"); o.value = name; list.append(o);
+      const all = (await r.json()).devices;
+      deviceNames = new Set(all);
+      const kind = (n) => /^Desktop/.test(n) ? "Desktop"
+        : /iPad|Tab|Nexus (7|10)|Kindle|PlayBook/i.test(n) ? "Tablets" : "Phones";
+      const brand = (n) => ["iPhone", "Pixel", "Galaxy", "iPad"].findIndex(b => n.startsWith(b)) >>> 0;
+      const num = (n) => { const m = n.match(/\d+/); return m ? Number(m[0]) : /\bX/.test(n) ? 10 : 0; };
+      const portrait = all.filter(n => !n.endsWith(" landscape"))
+        .sort((a, b) => brand(a) - brand(b) || num(b) - num(a) || a.localeCompare(b));
+      const pick = $("device-pick"), current = pick.value;
+      pick.replaceChildren(new Option("None (desktop size)", ""));
+      for (const group of ["Phones", "Tablets", "Desktop"]) {
+        const g = document.createElement("optgroup"); g.label = group;
+        for (const n of portrait.filter(n => kind(n) === group)) g.append(new Option(n, n));
+        pick.append(g);
       }
+      pick.value = current; syncDevice();
     } catch {}
   }
   loadDevices();
@@ -360,7 +396,7 @@
           copyButton("Copy share link", d.share_url),
           copyButton("Copy capture ID", d.capture_id),
           deleteButton([d.share_url])),
-        el("div", { className: "frame" },
+        el("div", { className: "frame", style: deviceFrameWidth() },
           el("div", { className: "bar" }, el("i"), el("i"), el("i"), el("span", { textContent: url })),
           el("img", { className: "shot", src, alt: `Screenshot of ${url}` })),
       ];
