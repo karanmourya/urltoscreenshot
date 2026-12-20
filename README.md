@@ -1090,7 +1090,8 @@ Ideas and PRs are welcome. Open an issue first if it's something big.
 3. Open a pull request that says what changed and why.
 
 Bug reports are most useful with the exact request (URL and parameters) and the
-response you got.
+response you got. For security problems, open a private security advisory on
+GitHub instead of a public issue.
 
 ## License
 
