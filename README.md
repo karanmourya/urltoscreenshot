@@ -35,7 +35,10 @@
 </p>
 
 <p align="center">
-  <img src="docs/assets/linear-desktop.jpg" alt="linear.app captured at 1440x900" width="820">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="docs/assets/ui-hero-light.jpg">
+    <img src="docs/assets/ui-hero-dark.jpg" alt="The urltoscreenshot web interface with a page captured" width="820">
+  </picture>
 </p>
 
 ```bash
@@ -212,7 +215,7 @@ Open your deployment in a browser (`https://<your-service>.onrender.com`, or
 writing any code.
 
 <p align="center">
-  <img src="docs/assets/ui-screenshot.png" alt="Web interface: screenshot tab with linear.app captured" width="820">
+  <img src="docs/assets/ui-hero-light.jpg" alt="Web interface: screenshot tab with a page captured" width="820">
 </p>
 
 - **Screenshot**: full page, dark mode, any of the 133 devices, banners and ads

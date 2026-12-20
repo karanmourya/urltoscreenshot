@@ -7,76 +7,111 @@
 <meta name="robots" content="noindex">
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #fff; --text: #16181d; --muted: #5d6472; --line: #e2e5ea;
-    --accent: #2f6fed; --accent-text: #fff; --danger: #c62f2f; --ok: #1d8a4e;
+    --bg: #0a0b10; --bg2: #11131b; --panel: #141722; --text: #eceef4; --muted: #8e95a6; --line: #262a38;
+    --accent: #7c5cff; --accent2: #3fa3ff; --accent-text: #fff; --danger: #ff6b6b; --ok: #3ccf7f;
+    --grad: linear-gradient(135deg, #7c5cff 0%, #3fa3ff 100%);
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color-scheme: dark;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #0f1115; --panel: #171a20; --text: #e7e9ee; --muted: #9aa1ad; --line: #2a2f38;
-            --accent: #5b8cff; --danger: #ff6b6b; --ok: #3ccf7f; }
+  @media (prefers-color-scheme: light) {
+    :root { --bg: #f6f7fb; --bg2: #eef0f6; --panel: #fff; --text: #14161d; --muted: #5d6472; --line: #e0e3ec;
+            --accent: #6a46ff; --accent2: #1f86f0; --danger: #d33; --ok: #1d8a4e; color-scheme: light; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         background: var(--bg); color: var(--text); }
-  a { color: var(--accent); }
-  header { display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
-           padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel); }
-  header h1 { font-size: 17px; margin: 0; letter-spacing: -.01em; }
-  header nav { display: flex; gap: 14px; font-size: 14px; }
-  .key { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-  .key input { width: 230px; }
-  main { max-width: 1080px; margin: 0 auto; padding: 24px; }
+  body { margin: 0; font: 15px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--text); min-height: 100vh;
+         background-image: radial-gradient(900px 420px at 50% -120px, rgba(124,92,255,.22), transparent 70%); }
+  a { color: var(--accent2); }
+  header { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 14px 28px;
+           border-bottom: 1px solid var(--line); background: color-mix(in srgb, var(--bg) 75%, transparent);
+           backdrop-filter: blur(10px); position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo { width: 30px; height: 30px; border-radius: 8px; background: var(--grad); display: grid; place-items: center;
+          box-shadow: 0 4px 18px rgba(124,92,255,.45); }
+  header h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; font-weight: 700; }
+  .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 99px; color: var(--accent2);
+          border: 1px solid color-mix(in srgb, var(--accent2) 40%, transparent); background: color-mix(in srgb, var(--accent2) 10%, transparent); }
+  header nav { display: flex; gap: 18px; font-size: 14px; }
+  header nav a { color: var(--muted); text-decoration: none; } header nav a:hover { color: var(--text); }
+  .key { margin-left: auto; display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); }
+  .key input { width: 210px; }
+  main { max-width: 1100px; margin: 0 auto; padding: 36px 28px 24px; }
+  .hero { text-align: center; margin: 4px 0 28px; }
+  .hero h2 { font-size: 40px; line-height: 1.1; letter-spacing: -.035em; margin: 0 0 12px; font-weight: 800; }
+  .hero h2 span { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .hero p { color: var(--muted); font-size: 16px; margin: 0 auto; max-width: 620px; }
+  .chips { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+  .chips code { font: 12.5px var(--mono); padding: 5px 10px; border-radius: 8px; background: var(--panel);
+                border: 1px solid var(--line); color: var(--muted); }
+  .chips code b { color: var(--text); font-weight: 600; }
   input, select, button, textarea { font: inherit; color: inherit; }
   input[type=text], input[type=url], input[type=password], input[type=number], select {
-    background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+    background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; padding: 9px 12px; }
   input:focus, select:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
   .invalid { border-color: var(--danger) !important; }
-  button { border: 1px solid var(--line); background: var(--panel); border-radius: 8px;
-           padding: 8px 14px; cursor: pointer; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text);
-                   font-weight: 600; padding: 10px 20px; }
+  button { border: 1px solid var(--line); background: var(--panel); border-radius: 10px;
+           padding: 8px 14px; cursor: pointer; transition: border-color .15s, transform .1s; }
+  button:hover { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+  button.primary { background: var(--grad); border: 0; color: var(--accent-text); font-weight: 650;
+                   padding: 12px 26px; box-shadow: 0 6px 24px rgba(124,92,255,.35); }
+  button.primary:active { transform: translateY(1px); }
   button:disabled { opacity: .6; cursor: wait; }
-  .tabs { display: flex; gap: 4px; margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }
-  .tabs button { border-radius: 999px; padding: 6px 16px; white-space: nowrap; flex: none; }
-  .tabs button[aria-selected=true] { background: var(--text); color: var(--bg); border-color: var(--text); }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  .tabs { display: flex; gap: 4px; margin: 0 auto 14px; width: fit-content; max-width: 100%; padding: 4px;
+          background: var(--panel); border: 1px solid var(--line); border-radius: 12px; overflow-x: auto; scrollbar-width: none; }
+  .tabs button { border: 0; background: none; border-radius: 9px; padding: 7px 16px; white-space: nowrap; flex: none; color: var(--muted); font-weight: 500; }
+  .tabs button[aria-selected=true] { background: var(--grad); color: #fff; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px;
+          box-shadow: 0 20px 60px rgba(0,0,0,.25); }
   .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+  .row input { font-size: 16px; padding: 12px 14px; }
   .grow { flex: 1 1 320px; }
-  .options { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 14px; font-size: 14px; color: var(--muted); }
-  .options label { display: flex; align-items: center; gap: 6px; }
+  .options { display: flex; flex-wrap: wrap; gap: 10px 22px; margin-top: 14px; font-size: 14px; color: var(--muted); }
+  .options label { display: flex; align-items: center; gap: 7px; }
+  .options input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; }
   .options input[type=number] { width: 82px; padding: 5px 8px; }
   .options select, .options input[list] { padding: 5px 8px; }
   .hidden { display: none !important; }
   #status { margin: 16px 0 0; min-height: 22px; color: var(--muted); font-size: 14px; }
   #status.error { color: var(--danger); }
-  #result { margin-top: 12px; }
+  #result { margin-top: 10px; }
   .actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
   .actions a, .actions button { font-size: 14px; text-decoration: none; border: 1px solid var(--line);
-                                border-radius: 8px; padding: 6px 12px; background: var(--panel); color: var(--text); }
-  .shot { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
-  .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; }
-  .stat b { display: block; font-size: 26px; letter-spacing: -.02em; }
+                                border-radius: 9px; padding: 6px 12px; background: var(--panel); color: var(--text); }
+  .frame { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--panel);
+           box-shadow: 0 24px 70px rgba(0,0,0,.35); }
+  .frame .bar { display: flex; align-items: center; gap: 7px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+  .frame .bar i { width: 11px; height: 11px; border-radius: 50%; background: #ff5f57; }
+  .frame .bar i:nth-child(2) { background: #febc2e; } .frame .bar i:nth-child(3) { background: #28c840; }
+  .frame .bar span { margin-left: 10px; flex: 1; font: 12.5px var(--mono); color: var(--muted); background: var(--bg2);
+                     border-radius: 7px; padding: 4px 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .frame .shot { border: 0; border-radius: 0; }
+  .shot { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; }
+  .stats { display: flex; gap: 28px; flex-wrap: wrap; margin-bottom: 12px; }
+  .stat b { display: block; font-size: 28px; letter-spacing: -.02em; }
   .stat span { color: var(--muted); font-size: 13px; }
   .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
   .pair figure { margin: 0; } .pair figcaption { font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg); border: 1px solid var(--line);
-        border-radius: 8px; padding: 14px; max-height: 560px; overflow: auto; font: 13px/1.55 var(--mono); }
-  iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
-  .monitor { border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 10px; }
+  pre { white-space: pre-wrap; word-break: break-word; background: var(--bg2); border: 1px solid var(--line);
+        border-radius: 10px; padding: 14px; max-height: 560px; overflow: auto; font: 13px/1.55 var(--mono); }
+  iframe { width: 100%; height: 640px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .monitor { border: 1px solid var(--line); background: var(--panel); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; }
   .monitor h3 { margin: 0 0 4px; font-size: 15px; word-break: break-all; }
   .monitor p { margin: 2px 0; font-size: 13px; color: var(--muted); }
   .monitor .actions { margin: 8px 0 0; }
   .badge { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 99px; border: 1px solid var(--line); margin-left: 6px; }
   .note { font-size: 13px; color: var(--muted); margin: 0 0 12px; }
-  .empty { color: var(--muted); text-align: center; padding: 40px 0; }
-  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 24px; }
-  @media (max-width: 640px) { main { padding: 16px; } .tabs button { padding: 6px 12px; font-size: 14px; }
+  .empty { color: var(--muted); text-align: center; padding: 48px 0; border: 1px dashed var(--line); border-radius: 14px; }
+  footer { text-align: center; color: var(--muted); font-size: 13px; padding: 28px; }
+  @media (max-width: 640px) { main { padding: 22px 16px; } .hero h2 { font-size: 28px; } .tabs button { padding: 6px 12px; font-size: 14px; }
     #go { width: 100%; } .pair { grid-template-columns: 1fr; } .key { margin-left: 0; width: 100%; } .key input { flex: 1; } }
 </style>
 </head>
 <body>
 <header>
-  <h1>urltoscreenshot</h1>
+  <div class="brand">
+    <div class="logo" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3M8 20H5a1 1 0 0 1-1-1v-3"/><circle cx="12" cy="12" r="3"/></svg></div>
+    <h1>urltoscreenshot</h1><span class="pill">MCP ready</span>
+  </div>
   <nav>
     <a href="/docs">API docs</a>
     <a href="https://github.com/karanmourya/urltoscreenshot" rel="noopener">GitHub</a>
@@ -89,6 +124,12 @@
 </header>
 
 <main>
+  <section class="hero">
+    <h2>Give your AI agent <span>eyes on the web</span></h2>
+    <p>Screenshot, read, compare, print or watch any URL. The same engine runs the REST API and the MCP server for Claude, Cursor and other agents.</p>
+    <div class="chips"><code>MCP <b>/mcp</b></code><code>API <b>/v1/screenshots</b></code><code>Docs <b>/docs</b></code></div>
+  </section>
+
   <div class="tabs" role="tablist">
     <button role="tab" data-tab="shot" aria-selected="true">Screenshot</button>
     <button role="tab" data-tab="read" aria-selected="false">Read as Markdown</button>
@@ -324,7 +365,9 @@
           copyButton("Copy share link", d.share_url),
           copyButton("Copy capture ID", d.capture_id),
           deleteButton([d.share_url])),
-        el("img", { className: "shot", src, alt: `Screenshot of ${url}` }),
+        el("div", { className: "frame" },
+          el("div", { className: "bar" }, el("i"), el("i"), el("i"), el("span", { textContent: url })),
+          el("img", { className: "shot", src, alt: `Screenshot of ${url}` })),
       ];
     },
 
