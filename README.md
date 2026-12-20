@@ -444,12 +444,34 @@ Notes:
 
 ### With Docker
 
+You need [Docker](https://docs.docker.com/get-docker/) with Compose (Docker
+Desktop includes it).
+
 ```bash
 git clone https://github.com/karanmourya/urltoscreenshot.git
 cd urltoscreenshot
-docker build -t urltoscreenshot .
-docker run --rm -p 10000:10000 -e API_KEYS=changeme urltoscreenshot
+cp .env.example .env        # then set API_KEYS in .env
+docker compose up -d --build
+curl http://localhost:10000/healthz
 ```
+
+The server is on http://localhost:10000. Useful commands:
+
+| Task | Command |
+|---|---|
+| See logs | `docker compose logs -f` |
+| Stop | `docker compose down` |
+| Update | `git pull && docker compose up -d --build` |
+| Keep async jobs across restarts | set `REDIS_URL=redis://redis:6379/0` in `.env`, then `docker compose --profile redis up -d` |
+
+Without Compose, plain Docker works too:
+
+```bash
+docker build -t urltoscreenshot .
+docker run -d -p 10000:10000 --shm-size=1g --env-file .env urltoscreenshot
+```
+
+`.env` is never copied into the image, so your keys stay out of it.
 
 ### Without Docker
 
