@@ -451,6 +451,13 @@ docker build -t urltoscreenshot .
 docker run --rm -p 10000:10000 -e API_KEYS=changeme urltoscreenshot
 ```
 
+Or skip the build and pull the prebuilt image, which CI publishes on every push
+to `main` and every `v*` tag:
+
+```bash
+docker run --rm -p 10000:10000 -e API_KEYS=changeme ghcr.io/karanmourya/urltoscreenshot:latest
+```
+
 ### Without Docker
 
 You need [uv](https://docs.astral.sh/uv/). The scripts do the rest:
