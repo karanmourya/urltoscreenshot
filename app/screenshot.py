@@ -1,6 +1,7 @@
 """Core capture logic: validate options, open a context, screenshot, return bytes."""
 import base64
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -38,6 +39,33 @@ def _validate_url(url: str) -> None:
         raise ValueError("url is required")
     if not (url.startswith("http://") or url.startswith("https://")):
         raise ValueError("url must be a valid http(s) URL")
+
+
+_NET_ERRORS = {
+    "ERR_SSL_PROTOCOL_ERROR": "the site doesn't speak HTTPS on that address; try http:// instead",
+    "ERR_NAME_NOT_RESOLVED": "the domain name doesn't exist (DNS lookup failed)",
+    "ERR_CONNECTION_REFUSED": "nothing is accepting connections at that address",
+    "ERR_CONNECTION_TIMED_OUT": "the connection timed out",
+    "ERR_CONNECTION_RESET": "the site closed the connection",
+    "ERR_CONNECTION_CLOSED": "the site closed the connection",
+    "ERR_ADDRESS_UNREACHABLE": "the address is unreachable",
+    "ERR_INTERNET_DISCONNECTED": "the server has no internet connection",
+    "ERR_TOO_MANY_REDIRECTS": "the site redirects in a loop",
+    "ERR_EMPTY_RESPONSE": "the site sent an empty response",
+}
+
+
+def _net_error(message: str, url: str) -> str | None:
+    """Turn a Chromium net::ERR_* failure into a readable reason, else None."""
+    m = re.search(r"net::(ERR_[A-Z_]+)", message)
+    if not m:
+        return None
+    code = m.group(1)
+    if code.startswith("ERR_CERT_"):
+        why = "the site's HTTPS certificate is invalid"
+    else:
+        why = _NET_ERRORS.get(code, "the page could not be loaded")
+    return f"Couldn't load {url}: {why} ({code})."
 
 
 @asynccontextmanager
@@ -90,11 +118,19 @@ async def open_page(browser: Browser, opts: dict, *,
         if opts.get("dark_mode"):
             await page.emulate_media(color_scheme="dark")
 
-        response = await page.goto(
-            opts["url"],
-            wait_until=opts.get("wait_until", "networkidle"),
-            timeout=int(opts.get("timeout", config.DEFAULT_TIMEOUT_MS)),
-        )
+        try:
+            response = await page.goto(
+                opts["url"],
+                wait_until=opts.get("wait_until", "networkidle"),
+                timeout=int(opts.get("timeout", config.DEFAULT_TIMEOUT_MS)),
+            )
+        except PlaywrightError as e:
+            # A network failure (bad scheme, unknown host, refused connection)
+            # is a problem with the URL, not the server: say what happened.
+            reason = _net_error(str(e), opts["url"])
+            if reason is None:
+                raise
+            raise ValueError(reason) from e
         if opts.get("delay"):
             await page.wait_for_timeout(int(opts["delay"]))
         await cleanup.clean_page(page, opts)

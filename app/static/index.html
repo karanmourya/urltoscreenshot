@@ -511,6 +511,7 @@
     } catch (err) {
       status.className = "error";
       status.textContent = err.message || String(err);
+      result.replaceChildren();  // don't leave the previous capture under the error
     } finally {
       clearInterval(tick); go.disabled = false;
     }
